@@ -11,7 +11,9 @@ export declare function enableModuleReload(pluginDir: string): boolean;
  * 目录型插件（`foo`）覆盖 `plugins/foo/` 下全部模块；单文件插件（`system/x.js`）只覆盖该文件。
  */
 export declare function registerPluginRoot(key: string): void;
-export declare function bumpModuleGeneration(key?: string): void;
+export declare function bumpModuleGeneration(key?: string): number;
+/** 只在经过热重载、且连续两次观察到主 GC 后仍处于高水位时发出通知。 */
+export declare function watchReloadHeap(onPressure: (used: number, limit: number) => void): () => void;
 /** 标记重载区间：期间发生的模块求值失败都算「这次重载带来的」 */
 export declare function beginReload(): void;
 export declare function endReload(): void;

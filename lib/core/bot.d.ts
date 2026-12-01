@@ -1,6 +1,10 @@
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import type { JiuLiEvent } from './types.js';
+type TextMessageWaitOptions = {
+    timeoutMs?: number;
+    signal?: AbortSignal;
+};
 export default class JiuLiBot extends EventEmitter {
     stat: {
         start_time: number;
@@ -149,10 +153,10 @@ export default class JiuLiBot extends EventEmitter {
     pickMember(group_id: any, user_id: any): any;
     sendFriendMsg(bot_id: any, user_id: any, ...args: any[]): any;
     sendGroupMsg(bot_id: any, group_id: any, ...args: any[]): any;
-    /** 等待下一条符合条件的文本消息 */
-    getTextMsg(fnc?: any): Promise<string>;
+    /** 等待下一条符合条件的文本消息，超时或取消时返回空串。 */
+    getTextMsg(fnc?: any, { timeoutMs, signal }?: TextMessageWaitOptions): Promise<string>;
     /** 等待主人消息 */
-    getMasterMsg(): Promise<string>;
+    getMasterMsg(options?: TextMessageWaitOptions): Promise<string>;
     /** 给全部主人发送消息 */
     sendMasterMsg(msg: any, bot_array?: any, sleep?: number): Promise<any>;
     makeForwardMsg(msg: any): {
@@ -168,3 +172,4 @@ export default class JiuLiBot extends EventEmitter {
     exit(code?: number): Promise<any>;
     restart(): Promise<void>;
 }
+export {};

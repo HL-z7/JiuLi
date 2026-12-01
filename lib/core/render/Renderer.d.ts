@@ -1,3 +1,4 @@
+import chokidar from 'chokidar';
 export default class Renderer {
     id: string;
     type: string;
@@ -6,8 +7,9 @@ export default class Renderer {
     dealTpl: typeof Renderer.dealTpl;
     constructor(data: any);
     static dir: string;
+    private static readonly MAX_TEMPLATES;
     static html: Record<string, string>;
-    static watcher: Record<string, any>;
+    static watcher: Record<string, ReturnType<typeof chokidar.watch>>;
     /** 生成的 HTML 路径 → 该路径上正在进行的截图队列尾 */
     static tplQueue: Map<string, Promise<void>>;
     /** 生成 HTML 的落盘路径；name 带层级时文件名只取最后一段 */
@@ -23,4 +25,5 @@ export default class Renderer {
     static readTpl(tplFile: string): string | false;
     static dealTpl(name: string, data: any): string | false;
     static watch(tplFile: string): void;
+    private static releaseTemplate;
 }

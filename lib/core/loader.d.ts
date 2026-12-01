@@ -32,6 +32,7 @@ declare class PluginsLoader {
     msgThrottle: Record<string, boolean>;
     /** 禁言窗口：`self_id:group_id` → 截止时间戳（发送失败反推出来的） */
     private muted;
+    private muteSweep?;
     watcher: Record<string, any>;
     /**
      * 重载风暴熔断：只统计**机器自激**的重载时刻表（人工改文件不计，见 noteReload）。
@@ -271,7 +272,7 @@ declare class PluginsLoader {
     /** 文件是否存在（删除事件里判断"插件目录还在不在"） */
     private fileExists;
     /** 按 key 加载；已加载则重载 */
-    reloadKey(key: string): Promise<boolean | void>;
+    reloadKey(key: string): Promise<boolean>;
     private loadKey;
     /**
      * 这个 .js 变化值不值得**重载整个插件**

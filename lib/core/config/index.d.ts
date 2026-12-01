@@ -1,4 +1,5 @@
 declare class Cfg {
+    private static readonly MAX_GROUP_CACHE;
     config: Record<string, any>;
     watcher: Record<string, any>;
     _package?: Record<string, any>;

@@ -33,7 +33,7 @@ declare class MemoryRedis {
     mSet(pairs: any): Promise<string>;
     keys(pattern: string): Promise<string[]>;
     scan(cursor: string | number, opts?: any): Promise<{
-        cursor: string;
+        cursor: number;
         keys: string[];
     }>;
     private patternToReg;
