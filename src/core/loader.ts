@@ -128,6 +128,7 @@ class PluginsLoader {
   msgThrottle: Record<string, boolean> = {}
   /** 禁言窗口：`self_id:group_id` → 截止时间戳（发送失败反推出来的） */
   private muted = new Map<string, number>()
+  private muteSweep?: NodeJS.Timeout
 
   watcher: Record<string, any> = {}
   /**
@@ -540,7 +541,7 @@ class PluginsLoader {
   describeLoadError(error: any, file: { name: string }): { text: string; pkg: boolean } {
     const msg = String(error?.message || error)
     const head = `插件加载错误 ${logger.red(file.name)} · `
-    /** 展示路径去掉模块 URL 上的查询串（热重载给插件模块加的 ?jiuli_reload=N / 入口的时间戳），只留文件名 */
+    /** 展示路径去掉热重载写入模块 URL 的查询串，只留文件名 */
     const rel = (p: string) =>
       String(p)
         .replace(/\?[^\s')]*$/, '')
@@ -1473,6 +1474,17 @@ class PluginsLoader {
     const key = `${e.self_id}:${e.group_id}`
     const first = !this.isMuted(e)
     this.muted.set(key, Date.now() + seconds * 1000)
+    if (!this.muteSweep) {
+      this.muteSweep = setInterval(() => {
+        const now = Date.now()
+        for (const [key, until] of this.muted) if (until <= now) this.muted.delete(key)
+        if (!this.muted.size) {
+          clearInterval(this.muteSweep)
+          this.muteSweep = undefined
+        }
+      }, 60_000)
+      this.muteSweep.unref()
+    }
     if (first)
       util.makeLog(
         'warn',
@@ -1639,7 +1651,7 @@ class PluginsLoader {
        * 会以新 URL 解析，整张插件模块图重新求值 —— 不然日志写着「重载」，跑的仍是
        * 缓存里的旧代码。其他插件的代数不动，它们的动态 import 不会拿到空模块图。
        */
-      bumpModuleGeneration(key)
+      const generation = bumpModuleGeneration(key)
       /** 目录型插件需指向 index.js，Node 不支持目录 import */
       const target = key.endsWith('.js') ? key : `${key}/index.js`
       beginReload()
@@ -1647,7 +1659,7 @@ class PluginsLoader {
       try {
         success = await this.importPlugin({
           name: key,
-          path: `../../${this.dir}/${target}?${moment().format('x')}`,
+          path: `../../${this.dir}/${target}?jiuli_entry=${generation}`,
         })
       } catch (err) {
         failReload(err)
@@ -1788,13 +1800,13 @@ class PluginsLoader {
 
   private async loadKey(key: string) {
     /** 新增/补漏加载只换自己的代数：与磁盘上已改过的文件保持一致 */
-    bumpModuleGeneration(key)
+    const generation = bumpModuleGeneration(key)
     const target = key.endsWith('.js') ? key : `${key}/index.js`
     /** 同样是「新求值出来的一张图」，求值失败也要能被恢复逻辑认出来 */
     beginReload()
     let success: boolean
     try {
-      success = await this.importPlugin({ name: key, path: `../../${this.dir}/${target}?${Date.now()}` })
+      success = await this.importPlugin({ name: key, path: `../../${this.dir}/${target}?jiuli_entry=${generation}` })
     } catch (err) {
       failReload(err)
       util.makeLog('error', this.describeLoadError(err, { name: key }).text, 'Plugin')
@@ -1807,6 +1819,7 @@ class PluginsLoader {
     this.buildEventIndex()
     this.createTask()
     if (!success) this.recoverReload(key)
+    return success
   }
 
   /**

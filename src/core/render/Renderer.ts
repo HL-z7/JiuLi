@@ -24,8 +24,9 @@ export default class Renderer {
   }
 
   static dir = './temp/html'
-  static html: Record<string, string> = {}
-  static watcher: Record<string, any> = {}
+  private static readonly MAX_TEMPLATES = 256
+  static html: Record<string, string> = Object.create(null)
+  static watcher: Record<string, ReturnType<typeof chokidar.watch>> = Object.create(null)
   /** 生成的 HTML 路径 → 该路径上正在进行的截图队列尾 */
   static tplQueue = new Map<string, Promise<void>>()
 
@@ -70,7 +71,12 @@ export default class Renderer {
 
   /** 读取模板，首次读取后写入静态缓存并监听变更 */
   static readTpl(tplFile: string): string | false {
-    if (!this.html[tplFile]) {
+    if (typeof tplFile !== 'string' || !tplFile) {
+      util.makeLog('error', `模板文件不存在或无法读取 · ${tplFile}`, 'Render')
+      return false
+    }
+    tplFile = path.resolve(tplFile)
+    if (this.html[tplFile] === undefined) {
       try {
         this.html[tplFile] = fs.readFileSync(tplFile, 'utf8')
       } catch {
@@ -98,12 +104,35 @@ export default class Renderer {
   }
 
   static watch(tplFile: string) {
+    tplFile = path.resolve(tplFile)
     if (this.watcher[tplFile]) return
+    const files = Object.keys(this.watcher)
+    if (files.length >= this.MAX_TEMPLATES) this.releaseTemplate(files[0])
+
     const watcher = chokidar.watch(tplFile)
+    this.watcher[tplFile] = watcher
+    const release = () => {
+      if (this.watcher[tplFile] === watcher) this.releaseTemplate(tplFile)
+    }
     watcher.on('change', () => {
+      if (this.watcher[tplFile] !== watcher) return
       delete this.html[tplFile]
       util.makeLog('info', `模板已更新（缓存失效）· ${tplFile}`, 'Render')
     })
-    this.watcher[tplFile] = watcher
+    watcher.on('unlink', release)
+    watcher.on('error', release)
+    watcher.once('ready', () => {
+      // 读取后、监听完成前删除时，chokidar 可能没有见过文件。
+      if (this.html[tplFile] !== undefined && !fs.existsSync(tplFile)) release()
+    })
+  }
+
+  private static releaseTemplate(tplFile: string) {
+    const watcher = this.watcher[tplFile]
+    delete this.watcher[tplFile]
+    delete this.html[tplFile]
+    try {
+      void Promise.resolve(watcher.close()).catch(() => {})
+    } catch {}
   }
 }

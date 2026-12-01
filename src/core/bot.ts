@@ -17,6 +17,8 @@ import { logger } from './log.js'
 import { currentLoadingKey } from './loading.js'
 import type { JiuLiEvent } from './types.js'
 
+type TextMessageWaitOptions = { timeoutMs?: number; signal?: AbortSignal }
+
 export default class JiuLiBot extends EventEmitter {
   stat = { start_time: Date.now() / 1000, online: 0, stage: '启动' }
   bot = this
@@ -1121,33 +1123,46 @@ ${stage}`
     }
   }
 
-  /** 等待下一条符合条件的文本消息 */
-  getTextMsg(fnc: any = () => true) {
+  /** 等待下一条符合条件的文本消息，超时或取消时返回空串。 */
+  getTextMsg(fnc: any = () => true, { timeoutMs = 300_000, signal }: TextMessageWaitOptions = {}) {
+    if (signal?.aborted) return Promise.resolve('')
     if (typeof fnc !== 'function') {
       const { self_id, user_id } = fnc
       fnc = (data: any) => data.self_id == self_id && data.user_id == user_id
     }
 
     const { promise, resolve } = Promise.withResolvers<string>()
+    const finish = (msg: string) => {
+      clearTimeout(timer)
+      super.off('message', listener)
+      signal?.removeEventListener('abort', cancel)
+      resolve(msg)
+    }
+    const cancel = () => finish('')
     const listener = (data: any) => {
       try {
         if (!fnc(data)) return
         let msg = ''
         for (const i of data.message) if (i.type === 'text' && i.text) msg += i.text.trim()
         if (!msg) return
-        resolve(msg)
-        this.off('message', listener)
+        finish(msg)
       } catch (err) {
         util.makeLog('error', err, data.self_id)
       }
     }
-    this.on('message', listener)
+    const duration = Number.isFinite(timeoutMs) && timeoutMs > 0 ? Math.min(timeoutMs, 2_147_483_647) : 300_000
+    const timer = setTimeout(cancel, duration)
+    timer.unref()
+    // 等待由自身的超时和取消机制管理，避免加载期订阅记录继续引用已结束的等待。
+    super.on('message', listener)
+    signal?.addEventListener('abort', cancel, { once: true })
+    if (signal?.aborted) cancel()
     return promise
   }
 
   /** 等待主人消息 */
-  getMasterMsg() {
-    return this.getTextMsg((data: any) => cfg.master[data.self_id]?.includes(String(data.user_id)))
+  getMasterMsg(options?: TextMessageWaitOptions) {
+    return this.getTextMsg((data: any) => cfg.master[data.self_id]?.includes(String(data.user_id)), options)
   }
 
   /** 给全部主人发送消息 */

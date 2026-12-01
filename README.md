@@ -113,6 +113,8 @@ CLI 用法 `node jiuli <命令>`（等价 `pnpm jiuli`）：
 内核监听整个 `plugins/` 目录，新增 / 修改 / 删除 js、新建插件目录约 2 秒内自动生效
 （含 `index.js` 与 `apps/` 深层文件），`bot.yaml → file_watch: false` 可关。
 
+Node 会保留热重载产生的旧模块，直到进程退出。手动和自动热重载都可以连续使用。重载过的进程在连续两次主 GC 后仍占用至少 85% JS 堆时，内置守护模式会自动重启回收，外部守护模式会告警；可用 `jiuli.yaml → perf.reload_restart_on_heap_pressure: false` 关闭自动回收。
+
 卸载插件时会清理它注册的 express 路由与 WebSocket 路径，自带 Web 服务的插件反复重载不会出现路由重复或端口占用。
 
 重载会重新求值整张插件模块图，**求值顺序会变**。插件若把循环 import 和顶层副作用混在一起，重载时可能撞上 `ReferenceError: Cannot access 'x' before initialization`（冷启动顺序恰好是好的）；这种失败可能被插件自己吞掉，表现为「指令全没了但进程还在线」。框架会认出它并自动重启恢复（两分钟内只重启一次，`bot.yaml → reload_restart_on_error: false` 可关），根治办法见[插件指南](docs/plugin-guide.md#热重载与模块级资源)。

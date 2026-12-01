@@ -161,7 +161,8 @@ class MemoryRedis {
     const count = Number(opts.COUNT ?? opts.count ?? 10)
     const index = Number(cursor) || 0
     const slice = all.slice(index, index + count)
-    const next = index + count >= all.length ? '0' : String(index + count)
+    // node-redis v4 的 scan() 返回数字游标，调用方用 cursor === 0 结束遍历。
+    const next = index + count >= all.length ? 0 : index + count
     return { cursor: next, keys: slice }
   }
   private patternToReg(pattern: string) {

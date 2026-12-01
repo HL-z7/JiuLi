@@ -66,6 +66,7 @@ class NullWatcher extends EventEmitter {
 }
 
 class Cfg {
+  private static readonly MAX_GROUP_CACHE = 2048
   config: Record<string, any> = {}
   watcher: Record<string, any> = {}
   _package?: Record<string, any>
@@ -210,7 +211,11 @@ class Cfg {
   getGroup(bot_id: string | number = '', group_id: string | number = ''): Record<string, any> {
     const key = `${bot_id}:${group_id}`
     const cached = this.groupCache.get(key)
-    if (cached) return cached
+    if (cached) {
+      this.groupCache.delete(key)
+      this.groupCache.set(key, cached)
+      return cached
+    }
     const config = this.getAllCfg('group')
     const merged = {
       ...config.default,
@@ -219,6 +224,10 @@ class Cfg {
       ...config[`${bot_id}:${group_id}`],
     }
     this.groupCache.set(key, merged)
+    if (this.groupCache.size > Cfg.MAX_GROUP_CACHE) {
+      const oldest = this.groupCache.keys().next()
+      if (!oldest.done) this.groupCache.delete(oldest.value)
+    }
     return merged
   }
 

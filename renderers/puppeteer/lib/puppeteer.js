@@ -409,7 +409,9 @@ export default class Puppeteer extends Renderer {
 
   /** 执行已取得模板路径锁的截图 */
   async captureScreenshot(name, data = {}) {
-    if (!(await this.browserInit())) return false
+    const browser = await this.browserInit()
+    if (!browser) return false
+    this.resetIdleTimer()
     const pageHeight = data.multiPageHeight || 4000
 
     const savePath = this.dealTpl(name, data)
@@ -425,15 +427,14 @@ export default class Puppeteer extends Renderer {
     let overtime
     if (puppeteerTimeout > 0)
       overtime = setTimeout(() => {
-        if (this.shoting.length) {
+        if (this.browser === browser) {
           logger.error(`[图片生成][${name}] 截图超时，当前等待队列：${this.shoting.join(',')}`)
           this.restart(true)
-          this.shoting = []
         }
       }, puppeteerTimeout)
 
     try {
-      page = await this.browser.newPage()
+      page = await browser.newPage()
       const pageGotoParams = { ...this.pageGotoParams, ...data.pageGotoParams }
       await page.goto(pathToFileURL(path.resolve(savePath)).href, pageGotoParams)
       const body = (await page.$('#container')) || (await page.$('body'))
@@ -500,13 +501,14 @@ export default class Puppeteer extends Renderer {
     } catch (err) {
       Bot.makeLog('error', `图片渲染失败 · ${name} · ${err.message || err}`, 'Render')
       /** 关闭浏览器 */
-      this.restart(true)
+      if (this.browser === browser) this.restart(true)
       return false
     } finally {
-      if (overtime) clearTimeout(overtime)
       if (page) await page.close().catch(err => logger.error(err))
+      if (overtime) clearTimeout(overtime)
       const index = this.shoting.indexOf(name)
       if (index !== -1) this.shoting.splice(index, 1)
+      if (this.browser === browser) this.resetIdleTimer()
     }
 
     if (ret.length === 0 || !ret[0]) {
@@ -514,8 +516,7 @@ export default class Puppeteer extends Renderer {
       return false
     }
 
-    this.restart()
-    this.resetIdleTimer()
+    if (this.browser === browser) this.restart()
     return data.multiPage ? ret : ret[0]
   }
 
@@ -524,14 +525,19 @@ export default class Puppeteer extends Renderer {
 
   /** 空闲超时自动关闭浏览器，下次截图时自动重启 */
   resetIdleTimer() {
-    if (!this.idleTime) return
+    if (!this.idleTime || this.config.wsEndpoint || !this.browser?.close) return
       if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null
-      if (this.shoting.length || this.lock || this.config.wsEndpoint) return
       if (!this.browser?.close) return
+      if (this.shoting.length || this.lock) {
+        this.resetIdleTimer()
+        return
+      }
       Bot.makeLog('mark', `空闲 ${this.idleTime / 60000} 分钟，关闭 Chromium 释放内存（下次截图自动启动）`, 'Render')
-      this.stop(this.browser).then(() => this.browserMacKey && redis.del(this.browserMacKey).catch(() => {}))
+      this.stop().then(() => {
+        if (!this.browser && !this.browserInitPromise && this.browserMacKey) return redis.del(this.browserMacKey).catch(() => {})
+      })
     }, this.idleTime)
     this.idleTimer.unref?.()
   }
@@ -541,9 +547,12 @@ export default class Puppeteer extends Renderer {
     if (!this.browser?.close || this.lock) return
     if (!force) if (this.renderNum % this.restartNum !== 0 || this.shoting.length > 0) return
     Bot.makeLog('mark', `已截图 ${this.renderNum} 张，${force ? '强制' : ''}重启 Chromium`, 'Render')
-    const browser = this.browser
-    this.browser = false
-    return this.stop(browser).then(() => this.browserInit())
+    const hadIdleTimer = Boolean(this.idleTimer)
+    return this.stop().then(async () => {
+      const browser = await this.browserInit()
+      if (hadIdleTimer) this.resetIdleTimer()
+      return browser
+    })
   }
 
   /**
@@ -553,7 +562,12 @@ export default class Puppeteer extends Renderer {
    * 不先摘掉它，退出/空闲关闭的过程中会再拉起一个新的 Chromium。
    */
   async stop(browser = this.browser) {
-    if (this.browser === browser) this.browser = false
+    if (this.browser === browser) {
+      this.browser = false
+      this.shoting.length = 0
+      if (this.idleTimer) clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
     if (!browser?.close) return
     /** Browser 只有 on / off，没有 removeListener（用旧 API 会抛错，导致浏览器永远关不掉） */
     if (typeof browser.off === 'function') browser.off('disconnected', this.onDisconnected)

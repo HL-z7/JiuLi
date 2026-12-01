@@ -26,6 +26,8 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import * as nodeModule from 'node:module'
+import { constants, PerformanceObserver } from 'node:perf_hooks'
+import { getHeapStatistics } from 'node:v8'
 
 /** 查询参数名。插件自己带 query 时不会冲突（用独立的键名） */
 const STAMP = 'jiuli_reload'
@@ -127,17 +129,39 @@ function stamp(result: any) {
 // 每次 bump 用全局递增的唯一年代号，重载失败判定才能把「这次重载」和旧模块区分开。
 let sequence = 0
 let lastBump = 0
-export function bumpModuleGeneration(key?: string): void {
+export function bumpModuleGeneration(key?: string): number {
   const stamp = ++sequence
   lastBump = stamp
   if (key) {
     generations.set(key, stamp)
     /** 归属缓存只服务当前模块图；重载后旧路径不会再被解析，顺手释放 */
     for (const [base, owner] of ownerCache) if (owner === key) ownerCache.delete(base)
-    return
+    return stamp
   }
   for (const k of roots.keys()) generations.set(k, stamp)
   ownerCache.clear()
+  return stamp
+}
+
+/** 只在经过热重载、且连续两次观察到主 GC 后仍处于高水位时发出通知。 */
+export function watchReloadHeap(onPressure: (used: number, limit: number) => void): () => void {
+  let highSamples = 0
+  const observer = new PerformanceObserver(entries => {
+    if (!sequence || isReloading()) return
+    const major = entries.getEntries().some(entry => {
+      const detail = 'detail' in entry ? entry.detail as { kind?: number } | undefined : undefined
+      return detail?.kind === constants.NODE_PERFORMANCE_GC_MAJOR
+    })
+    if (!major) return
+    const { used_heap_size: used, heap_size_limit: limit } = getHeapStatistics()
+    if (used < limit * 0.85) {
+      highSamples = 0
+      return
+    }
+    if (++highSamples === 2) onPressure(used, limit)
+  })
+  observer.observe({ entryTypes: ['gc'] })
+  return () => observer.disconnect()
 }
 
 /* ==================== 重载求值失败 → 整机重启恢复 ==================== */
