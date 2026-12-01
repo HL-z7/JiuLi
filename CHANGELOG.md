@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.3.17](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.16...jiuli-v4.3.17) (2026-12-01)
+
+
+### 🐛 Bug 修复
+
+* 加固热重载与框架资源回收 ([e721d3c](https://github.com/HL-z7/JiuLi/commit/e721d3c503271a136a57b468aad5da14b06c04f8))
+
 ## [4.3.16](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.15...jiuli-v4.3.16) (2026-11-27)
 
 
