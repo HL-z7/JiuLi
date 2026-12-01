@@ -45,6 +45,15 @@ jobs:
           config-file: .release-please-config.json
           manifest-file: .release-please-manifest.json
 
+      # Release Please 的标准标题只有版本号。它更新 Release PR 后，从 PR 正文提取
+      # changelog 条目追加到标题；GitHub 的 Squash and merge 会直接沿用这个标题。
+      - name: 🏷️ 把本次变更摘要写入 Release PR 标题
+        if: ${{ steps.release.outputs.prs_created == 'true' }}
+        run: node .github/scripts/update-release-pr-title.mjs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_PRS: ${{ steps.release.outputs.prs }}
+
       - name: ⚙️ 设置 Node.js 运行环境
         if: ${{ steps.release.outputs.release_created == 'true' || inputs.publish }}
         uses: actions/setup-node@v4
