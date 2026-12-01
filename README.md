@@ -282,6 +282,7 @@ Release-As: 3.4.1
 ```
 
 release-please 会按这个版本出 Release PR（合并后才生效，平时不用写）。
+工作流会把本次 changelog 摘要自动追加到 Release PR 标题，直接点 `Squash and merge` 后，构建版 `#更新日志` 就能看到具体变更。
 
 ## 许可
 
