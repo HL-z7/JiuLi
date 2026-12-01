@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.3.18](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.17...jiuli-v4.3.18) (2026-12-01)
+
+
+### 🤖 CI/CD 配置
+
+* 自动在 Release PR 标题追加变更摘要 ([25b1866](https://github.com/HL-z7/JiuLi/commit/25b1866da2c51d77b7b782f52ed1e968563c8bd1))
+
 ## [4.3.17](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.16...jiuli-v4.3.17) (2026-12-01)
 
 
