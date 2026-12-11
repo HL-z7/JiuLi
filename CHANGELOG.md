@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.3.19](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.18...jiuli-v4.3.19) (2026-12-11)
+
+
+### 🐛 Bug 修复
+
+* 插件覆盖 segment 后引用回复不再报错 ([3682613](https://github.com/HL-z7/JiuLi/commit/3682613d1613fa89036c64596fb471ca9e30ef1e))
+
+
+### 📝 文档
+
+* README 增加 JiuLi App 入口 ([1eb90c9](https://github.com/HL-z7/JiuLi/commit/1eb90c90a7e8f45150f545099ec50c2bf2abc6c0))
+
 ## [4.3.18](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.17...jiuli-v4.3.18) (2026-12-01)
 
 
