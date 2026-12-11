@@ -14,6 +14,7 @@ import Handler from './handler.js'
 import util from './util.js'
 import { logger } from './log.js'
 import metrics from './metrics.js'
+import { ensureGlobalSegment } from './segment.js'
 import { runAsLoading } from './loading.js'
 import { beginReload, bumpModuleGeneration, enableModuleReload, endReload, failReload, consumeReloadFailure, noteCrash, registerPluginRoot } from './reload-hooks.js'
 import type { JiuLiEvent, PluginEntry } from './types.js'
@@ -1272,7 +1273,7 @@ class PluginsLoader {
       }
 
       let { recallMsg = 0, at = '' } = data
-      const segment = (globalThis as any).segment
+      const segment = ensureGlobalSegment()
 
       if (at && e.isGroup) {
         if (at === true) at = e.user_id as any

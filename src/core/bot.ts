@@ -15,6 +15,7 @@ import cfg from './config/index.js'
 import util from './util.js'
 import { logger } from './log.js'
 import { currentLoadingKey } from './loading.js'
+import { ensureGlobalSegment } from './segment.js'
 import type { JiuLiEvent } from './types.js'
 
 type TextMessageWaitOptions = { timeoutMs?: number; signal?: AbortSignal }
@@ -948,7 +949,7 @@ ${stage}`
     if (data.bot.adapter?.id) data.adapter_id = data.bot.adapter.id
     if (data.bot.adapter?.name) data.adapter_name = data.bot.adapter.name
 
-    const segment = (globalThis as any).segment
+    const segment = ensureGlobalSegment()
     for (const i of [data.friend, data.group, data.member]) {
       if (typeof i !== 'object' || !i) continue
       i.sendFile ??= (file: any, name?: string) => i.sendMsg(segment.file(file, name))
