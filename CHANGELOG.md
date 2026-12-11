@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.3.20](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.19...jiuli-v4.3.20) (2026-12-11)
+
+
+### 🐛 Bug 修复
+
+* 重启时重读 pm2 配置 ([b3acce3](https://github.com/HL-z7/JiuLi/commit/b3acce3d4b0e16180a03d96ff19aea47eaeb2467))
+
 ## [4.3.19](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.18...jiuli-v4.3.19) (2026-12-11)
 
 
