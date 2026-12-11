@@ -10,6 +10,13 @@
 - **可换适配器**：协议端通过适配器插件接入（`Bot.adapter.push`）
 - 性能：`e.runtime` 懒加载、事件类型索引、单实例分发、计数批量写回、日志惰性求值
 
+## 手机客户端
+
+[JiuLi App](https://github.com/HL-z7/JiuLi-app) 是框架的原生 Android 客户端（Kotlin + Compose，Android 8.0 起）：在手机上安装运行环境、启停框架、查看仪表盘与日志、编辑插件和数据库，还能用独立 AI 助手处理框架掉线时的排障，不依赖电脑。
+
+- 下载：[GitHub Releases](https://github.com/HL-z7/JiuLi-app/releases/latest)
+- 介绍与安装：[JiuLi App](https://hlz7.com/jiuli/app/) · [安装指南](https://hlz7.com/jiuli/app-install/)
+
 ## 快速开始
 
 两种取法，按「要不要自己编译内核」二选一：
