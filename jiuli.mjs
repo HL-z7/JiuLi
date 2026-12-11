@@ -13,6 +13,7 @@ import { spawnSync, spawn } from 'node:child_process'
 import { createRequire, builtinModules } from 'node:module'
 import fs from 'node:fs'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { applyTune, hasTuneBackup, readNumber, readTune, revertTune, TUNE_DEFAULTS } from './lib/tune.js'
@@ -104,6 +105,77 @@ function pm2(args) {
   const bin = pm2Bin()
   if (!bin) fail('未找到 pm2，请先执行 pnpm install（或 npm i -g pm2）')
   return spawnCmd(bin, args, { stdio: 'inherit', cwd: CWD })
+}
+
+/** pm2 的 node 入口，延迟保存时直接跑它，省掉 Windows 上 .cmd 的引号问题 */
+function pm2Entry() {
+  const file = path.join(CWD, 'node_modules', 'pm2', 'bin', 'pm2')
+  return fs.existsSync(file) ? file : null
+}
+
+/** JiuLi 是否已由 pm2 托管；读不到状态按否处理，避免把守护模式起的实例顺手塞进 pm2 */
+function pm2Managed(name = 'JiuLi') {
+  const bin = pm2Bin()
+  if (!bin) return false
+  const ret = spawnCmd(bin, ['jlist'], { cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  try {
+    const list = JSON.parse(String(ret.stdout || '').trim() || '[]')
+    return Array.isArray(list) && list.some(p => p?.name === name)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 延迟写 pm2 dump。
+ * 重启会结束发起命令的进程树，紧接着的 pm2 save 跑不到，dump.pm2 就停在旧配置，
+ * 开机 resurrect 恢复的仍是旧阈值。改由独立进程等 pm2 处理完再写。
+ */
+const PM2_SAVE_HELPER = `
+const { execFileSync } = require('node:child_process')
+const [entry, cwd, delay, name] = process.argv.slice(2)
+const pm2 = args => {
+  try {
+    return execFileSync(process.execPath, [entry, ...args], { cwd, stdio: ['ignore', 'pipe', 'ignore'] }).toString()
+  } catch {
+    return ''
+  }
+}
+const restarted = () => {
+  try {
+    return JSON.parse(pm2(['jlist']) || '[]').some(p => p.name === name && p.pm2_env && p.pm2_env.status === 'online')
+  } catch {
+    return false
+  }
+}
+setTimeout(() => {
+  let tries = 0
+  const tick = () => {
+    if (restarted() || ++tries > 30) return pm2(['save'])
+    setTimeout(tick, 1000)
+  }
+  tick()
+}, Number(delay))
+`
+
+function pm2SaveLater(delay = 5000) {
+  const entry = pm2Entry()
+  if (!entry) return
+  const script = path.join(os.tmpdir(), 'jiuli-pm2-save.js')
+  const args = [script, entry, CWD, String(delay), 'JiuLi']
+  try {
+    fs.writeFileSync(script, PM2_SAVE_HELPER)
+    // Windows 下 detached 的子进程仍在进程树里，会被 TreeKill 一起收掉，要经 cmd start 拉起
+    if (isWin) {
+      spawn('cmd.exe', ['/c', 'start', '', '/b', process.execPath, ...args], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      }).unref()
+    } else {
+      spawn(process.execPath, args, { detached: true, stdio: 'ignore' }).unref()
+    }
+  } catch {}
 }
 
 /* ==================== 参数解析 ==================== */
@@ -343,7 +415,7 @@ function cmdTune(args = []) {
     } else {
       return ok('没有需要还原的配置')
     }
-    info('生效方式：#重启；pm2 模式用 node jiuli stop && node jiuli start')
+    info('生效方式：#重启（pm2 模式会重读 config/pm2.yaml）')
     return
   }
 
@@ -368,8 +440,7 @@ function cmdTune(args = []) {
   if (!changes.length) return ok('已是最优配置，无需改动')
   ok('已应用内存优化：')
   for (const c of changes) console.log(`  ${c}`)
-  info(`生效方式：#重启 即可（守护进程按配置注入 --max-old-space-size=${applied.heap}）`)
-  info('pm2 模式请用 node jiuli stop && node jiuli start（pm2 restart 不重读 pm2.yaml）')
+  info(`生效方式：#重启 即可（守护进程按配置注入 --max-old-space-size=${applied.heap}，pm2 模式会重读 config/pm2.yaml）`)
   info('想还原：node jiuli tune --revert')
   info('想再压低运行时缓存占用，可配合定时重启：config/config/bot.yaml → restart_cron')
 }
@@ -451,8 +522,18 @@ function cmdStop() {
 }
 
 function cmdRestart() {
-  pm2(['restart', 'JiuLi'])
-  ok('已重启 JiuLi')
+  const pm2File = path.join(CWD, 'config', 'pm2.yaml')
+  /** pm2 restart 用的是守护进程缓存的配置，改过 pm2.yaml（tune、手改阈值）不会生效 */
+  if (!fs.existsSync(pm2File) || !pm2Managed()) {
+    pm2(['restart', 'JiuLi'])
+    return ok('已重启 JiuLi')
+  }
+  info('正在重启，并按 config/pm2.yaml 重新加载配置…')
+  pm2SaveLater()
+  const ret = pm2(['startOrReload', pm2File])
+  pm2(['save'])
+  if (ret.status) fail('重新加载 config/pm2.yaml 失败，请检查配置')
+  ok('已重启 JiuLi（已重读 config/pm2.yaml）')
 }
 
 function cmdLog(args) {
