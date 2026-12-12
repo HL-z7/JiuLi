@@ -4,7 +4,7 @@
  * 生成的骨架，改完保存后重启即可生效。
  * 完整文档：docs/plugin-guide.md
  */
-import { definePlugin, command, task, accept } from 'jiuli'
+import { definePlugin, command, task, accept, logger } from 'jiuli'
 
 export default definePlugin({
   /** 插件名（#插件列表 与群配置的 enable/disable 用这个名字） */

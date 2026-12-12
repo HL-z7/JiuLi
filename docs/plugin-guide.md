@@ -137,8 +137,9 @@ beforeMessage(async e => {
 afterMessage(e => logger.mark(`[审计] ${e.user_id}: ${e.msg}`))
 ```
 
-类形态需显式声明方法名：`super({ hooks: { beforeMessage: 'onBefore', afterMessage: 'onAfter' } })`。
-钩子不会因为插件里恰好有同名方法就被调用。
+类形态两种都行：直接定义 `beforeMessage` / `afterMessage` 方法，或用 `hooks` 指定方法名：
+`super({ hooks: { beforeMessage: 'onBefore', afterMessage: 'onAfter' } })`。
+只有这两个名字（或 hooks 里声明的）会被当成钩子，其它方法不会被调用。
 
 生命周期与配置：
 

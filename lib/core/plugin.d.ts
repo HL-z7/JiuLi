@@ -15,7 +15,7 @@ export default class plugin {
     e: JiuLiEvent;
     /** 旧插件常以 this.group_id / this.user_id 等简写访问上下文，由 loader 挂载 */
     [key: string]: any;
-    constructor({ name, dsc, handler, namespace, event, priority, task, rule, }?: PluginOptions);
+    constructor({ name, dsc, handler, namespace, event, priority, task, rule, hooks, }?: PluginOptions);
     /** 插件加载时调用，返回 "return" 可跳过加载；原生插件覆盖 onLoad()，由本方法转发 */
     init(): Promise<any>;
     /** 首次调用以 defaults 生成 config/<插件名>.yaml，之后复用同一 Promise */

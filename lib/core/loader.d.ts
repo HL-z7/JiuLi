@@ -204,7 +204,7 @@ declare class PluginsLoader {
     private pushCount;
     flushCount(): Promise<void>;
     saveCount(e: JiuLiEvent, type: string): Promise<boolean>;
-    collectTask(task: any, name: string, key: string): void;
+    collectTask(task: any, name: string, key: string, self?: any): void;
     startTask(name: string, i: any): Promise<void>;
     createTask(): void;
     /**
