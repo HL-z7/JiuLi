@@ -124,6 +124,8 @@ export interface PluginOptions {
   task?: Task | Task[]
   handler?: HandlerConfig | HandlerConfig[]
   namespace?: string
+  /** 钩子方法名映射：{ beforeMessage: 'onBefore', afterMessage: 'onAfter' } */
+  hooks?: { beforeMessage?: string; afterMessage?: string }
   [key: string]: any
 }
 

@@ -1417,6 +1417,12 @@ class PluginsLoader {
   }
 
   async startTask(name: string, i: any) {
+    /** skip：上次还没跑完就跳过这一轮，避免长任务堆积 */
+    if (i.skip && i._running) {
+      util.makeLog('debug', `${name}${logger.yellow('[上次执行未结束，跳过]')}`, false)
+      return
+    }
+    i._running = true
     try {
       const start_time = Date.now()
       util.makeLog(i.log === false ? 'debug' : 'mark', `${name}${logger.yellow('[开始处理]')}`, false)
@@ -1427,6 +1433,8 @@ class PluginsLoader {
     } catch (err) {
       util.makeLog('error', util.describeError(err, `定时任务出错 ${logger.green.bold(name)}`, '该任务的这次执行中断；完整堆栈见 debug 日志'), 'Task')
       util.makeLog('debug', [`${name} 任务堆栈`, err], 'Task')
+    } finally {
+      i._running = false
     }
   }
 

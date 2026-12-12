@@ -30,6 +30,7 @@ export default class plugin {
     priority = 5000,
     task = { name: '', fnc: '', cron: '' },
     rule = [],
+    hooks,
   }: PluginOptions = {}) {
     this.name = name
     this.dsc = dsc
@@ -42,6 +43,13 @@ export default class plugin {
       this.handler = handler
       this.namespace = namespace || ''
     }
+
+    /** 钩子按声明的方法名绑定为同名方法，内核分发前后直接调用；不声明时类里的同名方法同样生效 */
+    if (hooks)
+      for (const [stage, method] of Object.entries(hooks)) {
+        if (typeof (this as any)[method] !== 'function') continue
+        this[stage] = (this as any)[method].bind(this)
+      }
   }
 
   /** 插件加载时调用，返回 "return" 可跳过加载；原生插件覆盖 onLoad()，由本方法转发 */

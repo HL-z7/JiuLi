@@ -197,12 +197,21 @@ export function definePlugin(options: DefinePluginOptions) {
         name: t.name ?? name,
         cron: t.cron,
         log: t.log,
+        skip: t.skip,
         fnc: named((...args: any[]) => t.fnc.call(this, ...args), t.name || 'task'),
       })) as Task[]
 
-      if (accepts.length) {
-        this.accept = named((ev: JiuLiEvent) => accepts[0].fnc.call(this, ev), `${name}:accept`)
-      }
+      /** 多个 accept 依次执行；返回 "return" 仍然终止分发 */
+      if (accepts.length)
+        this.accept = named(async (ev: JiuLiEvent) => {
+          let ret: any
+          for (const a of accepts) {
+            const r = await a.fnc.call(this, ev)
+            if (r === 'return') return 'return'
+            if (r) ret = r
+          }
+          return ret
+        }, `${name}:accept`)
 
       /** 钩子绑定为同名方法，内核分发前后自动调用 */
       for (const h of hooks) (this as any)[h.stage] = h.fnc.bind(this)
