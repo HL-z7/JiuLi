@@ -701,7 +701,7 @@ class PluginsLoader {
     util.makeLog('debug', `加载插件 [${file.name}][${init.name}]`, 'Plugin')
     /** init() 返回 "return" 表示跳过加载 */
     if (init.init && (await init.init()) === 'return') return
-    this.collectTask(init.task, init.name, file.name)
+    this.collectTask(init.task, init.name, file.name, init)
     const instance = init
     if (instance.rule)
       for (const i of instance.rule) {
@@ -1400,7 +1400,7 @@ class PluginsLoader {
 
   /* ==================== 定时任务 ==================== */
 
-  collectTask(task: any, name: string, key: string) {
+  collectTask(task: any, name: string, key: string, self?: any) {
     let tasks: Set<any> | undefined
     if (key) {
       tasks = this.taskMap.get(key) ?? new Set()
@@ -1409,6 +1409,8 @@ class PluginsLoader {
     for (const i of Array.isArray(task) ? task : [task])
       if (i?.cron && i?.fnc) {
         i.name ??= name
+        /** 方法按名字声明时（task: [{ fnc: 'daily' }]）要挂上插件实例，startTask 才取得到方法 */
+        if (self && !i.self) i.self = self
         this.task.push(i)
         tasks?.add(i)
       }
@@ -1419,6 +1421,7 @@ class PluginsLoader {
       const start_time = Date.now()
       util.makeLog(i.log === false ? 'debug' : 'mark', `${name}${logger.yellow('[开始处理]')}`, false)
       const fn = typeof i.fnc === 'function' ? i.fnc.bind(i.self ?? i) : i.self?.[i.fnc] ?? i.fnc
+      if (typeof fn !== 'function') throw new Error(`找不到定时任务执行方法 ${String(i.fnc)}`)
       await fn()
       util.makeLog(i.log === false ? 'debug' : 'mark', `${name}${logger.green(`[完成${util.getTimeDiff(start_time)}]`)}`, false)
     } catch (err) {
