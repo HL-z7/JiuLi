@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.3.21](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.20...jiuli-v4.3.21) (2026-12-12)
+
+
+### 🐛 Bug 修复
+
+* 定时任务按名字取到插件实例方法 ([52dc764](https://github.com/HL-z7/JiuLi/commit/52dc7648f78435e5f77aace445749af98e294892))
+* 文档里的插件写法全部生效 ([87cbd9b](https://github.com/HL-z7/JiuLi/commit/87cbd9b1c37b66a0163665f14674ca8f09b71520))
+
 ## [4.3.20](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.19...jiuli-v4.3.20) (2026-12-11)
 
 
