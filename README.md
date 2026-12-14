@@ -89,6 +89,8 @@ CLI 用法 `node jiuli <命令>`（等价 `pnpm jiuli`）：
 
 目录地图与加载规则见 [plugins/README.md](plugins/README.md)。
 
+启用 `other.yaml` 的用户白名单（`whiteUser`）后，仍可直接在本机终端输入指令，无需把 `stdin` 加入白名单。用户黑名单（`blackUser`）仍然生效。
+
 ## 日志
 
 ```
