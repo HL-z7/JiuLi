@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.3.22](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.21...jiuli-v4.3.22) (2026-12-14)
+
+
+### 🐛 Bug 修复
+
+* 修复启用用户白名单后本地标准输入无响应的问题 ([ef93d61](https://github.com/HL-z7/JiuLi/commit/ef93d61564bca2ff21f3ef35c06ee4715b757f82))
+
 ## [4.3.21](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.20...jiuli-v4.3.21) (2026-12-12)
 
 
