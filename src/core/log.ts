@@ -34,6 +34,11 @@ export interface LoggerChannel {
   fatal(...args: any[]): void
 }
 
+/** 日志风格：default 原版的箭头格式，badge 徽章/彩色标签格式（bot.yaml → log_style） */
+export function isBadgeLogStyle() {
+  return (globalThis as any).cfg?.bot?.log_style === 'badge'
+}
+
 let logLevel: LogLevel = 'info'
 let logDir = 'logs'
 let writeFile = true
@@ -252,13 +257,22 @@ const LEVEL_LABEL: Record<string, string> = { command: 'CMD' }
 /** 没有携带 id 的日志（插件直接调 logger.xxx、第三方库）统一挂框架名 */
 const DEFAULT_ID = 'JiuLi'
 
+/** 终端显示宽度：中文字符占两列 */
+function displayWidth(str: string) {
+  let w = 0
+  for (const ch of str) w += ch.charCodeAt(0) > 0x7f ? 2 : 1
+  return w
+}
+
 /** 与 util.makeLogID 同一套对齐规则；此处自带实现，避免 util ←→ log 循环依赖 */
 function alignId(id: string) {
   const align: string | undefined = (globalThis as any).cfg?.bot?.log_align
   if (!align) return id
-  const length = (align.length - id.length) / 2
+  const target = displayWidth(align)
+  const width = displayWidth(id)
+  const length = (target - width) / 2
   if (length > 0) return `${' '.repeat(Math.ceil(length))}${id}${' '.repeat(Math.floor(length))}`
-  if (length < 0) return `${id.slice(0, align.length - 1)}.`
+  if (length < 0) return `${id.slice(0, Math.max(1, target - 1))}.`
   return id
 }
 
@@ -306,14 +320,20 @@ function output(level: string, args: any[], id?: string | false, raw = false) {
 
   /** 按「等级 + 来源列 + 内容」拼一行；折叠汇总复用同一个格式 */
   const format = (text: string, lvl: string, sourceId: any) => {
-    const style = LEVEL_STYLE[lvl] || ((str: string) => str)
+    const badge = isBadgeLogStyle()
+    const levelStyle = badge && lvl === 'mark'
+      ? chalk.magentaBright
+      : badge && lvl === 'warn'
+        ? chalk.yellowBright
+        : LEVEL_STYLE[lvl] || ((str: string) => str)
     /** id 为 false 表示这行不带来源列；raw 用于长 id（如 `10001 => 20002`），不做对齐 */
     const source = sourceId ?? DEFAULT_ID
     const name = raw ? String(source) : alignId(String(source))
-    const color = String(source) === DEFAULT_ID ? chalk.bold.green : chalk.blue
+    const color = String(source) === DEFAULT_ID ? chalk.bold.green : badge ? chalk.blueBright : chalk.blue
     const tag = sourceId === false ? '' : `${color(`[${name}]`)} `
     const label = (LEVEL_LABEL[lvl] || lvl.toUpperCase()).padEnd(5)
-    return `${timeStr()} ${style(label)} ${tag}${text}`
+    const time = badge ? chalk.gray(timeStr()) : timeStr()
+    return `${time} ${levelStyle(label)} ${tag}${text}`
   }
 
   /** 终端 + 文件；文件里始终是完整日志（含被折叠的每一条），print=false 时只写文件 */

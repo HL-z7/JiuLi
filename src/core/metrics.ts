@@ -1,16 +1,20 @@
 /** 插件性能指标，按来源文件聚合，供 #性能 指令与慢插件告警使用 */
 import type { PluginEntry, PluginMetric } from './types.js'
 import cfg from './config/index.js'
-import { logger } from './log.js'
+import { isBadgeLogStyle, logger } from './log.js'
 import util from './util.js'
 
 class Metrics {
   map = new Map<string, PluginMetric>()
   private warned = new Map<string, number>()
 
-  /** scene：这次执行的触发场景（群/用户），带上才能看出是「谁」把它跑慢的 */
+  /**
+   * scene：这次执行的触发场景（群/用户），带上才能看出是「谁」把它跑慢的。
+   * 返回超过阈值时的慢插件阈值（只在允许告警的 60 秒窗口内返回一次），
+   * 徽章风格下由调用方打成「过慢」徽章日志；默认风格仍在这里打原来的慢插件 warn。
+   */
   record(entry: PluginEntry, ms: number, scene = '') {
-    if (cfg.getPerf().metrics === false) return
+    if (cfg.getPerf().metrics === false) return 0
     const key = entry.key
     let metric = this.map.get(key)
     if (!metric) {
@@ -30,6 +34,7 @@ class Metrics {
       // 同一插件 60s 内只告警一次
       if (Date.now() - last > 60000) {
         this.warned.set(key, Date.now())
+        if (isBadgeLogStyle()) return threshold
         util.makeLog(
           'warn',
           `${entry.name}(${key}) 本次耗时 ${ms}ms，超过阈值 ${threshold}ms${scene ? ` · ${scene}` : ''}`,
@@ -37,6 +42,7 @@ class Metrics {
         )
       }
     }
+    return 0
   }
 
   remove(key: string) {

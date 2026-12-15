@@ -13,7 +13,7 @@ import { WebSocketServer } from 'ws'
 import { ulid } from 'ulid'
 import cfg from './config/index.js'
 import util from './util.js'
-import { logger } from './log.js'
+import { logger, isBadgeLogStyle } from './log.js'
 import { currentLoadingKey } from './loading.js'
 import { ensureGlobalSegment } from './segment.js'
 import type { JiuLiEvent } from './types.js'
@@ -812,7 +812,9 @@ ${stage}`
     this.fallbackLayers = fallbackRouter?.stack?.slice(fallbackBefore) ?? []
     util.makeLog(
       'info',
-      `连接地址：${logger.blue(`${this.url.replace(/^http/, 'ws')}/`)}${logger.cyan(`[${Object.keys(this.wsf)}]`)}`,
+      isBadgeLogStyle()
+        ? `连接地址：${logger.blueBright(`${this.url.replace(/^http/, 'ws')}/`)}${logger.cyanBright(`[${Object.keys(this.wsf)}]`)}`
+        : `连接地址：${logger.blue(`${this.url.replace(/^http/, 'ws')}/`)}${logger.cyan(`[${Object.keys(this.wsf)}]`)}`,
       'WebSocket',
     )
     const adapterNames = this.adapter.map((a: any) => `${a.name}(${a.id})`).join(' · ')

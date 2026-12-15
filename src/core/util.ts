@@ -12,17 +12,109 @@ import { Buffer } from 'node:buffer'
 import { fileTypeFromBuffer } from 'file-type'
 import { ulid } from 'ulid'
 import cfg from './config/index.js'
-import { logger, writeLog } from './log.js'
+import { isBadgeLogStyle, logger, writeLog } from './log.js'
 
 class Util {
+  /** 最近发言过的 user_id → 昵称缓存（徽章日志里用于 @ 显示名字） */
+  userNameCache = new Map<string, string>()
+
+  /** 缩短超长 ID（如官机 appId♦openid），普通 QQ/群号保持原样 */
+  shortId(id: any) {
+    const s = String(id ?? '')
+    if (!s || s.length <= 12) return s
+    const body = s.includes('♦') ? s.split('♦').pop()! : s
+    return body.length > 10 ? `${body.slice(0, 4)}..${body.slice(-4)}` : body
+  }
+
   /** 截断文本（日志预览用） */
   truncate(str: any, length = 60) {
-    const text = String(str ?? '').replace(/\s+/g, ' ').trim()
+    let text = String(str ?? '')
+    if (isBadgeLogStyle()) text = text.replace(/<faceType=\d+,faceId="[^"]*",ext="[^"]*">/g, '[表情]')
+    text = text.replace(/\s+/g, ' ').trim()
     return text.length > length ? `${text.slice(0, length)}…(${text.length}字)` : text
   }
 
+  /** 记录 user_id → 昵称（上限 2000 条） */
+  rememberUserName(userId: any, name: any) {
+    if (!userId || !name) return
+    const key = String(userId)
+    if (this.userNameCache.size >= 2000 && !this.userNameCache.has(key)) {
+      const first = this.userNameCache.keys().next().value
+      if (first !== undefined) this.userNameCache.delete(first)
+    }
+    this.userNameCache.set(key, String(name))
+  }
+
+  /** 查找用户显示名：优先消息段自带，其次群成员/好友缓存，最后最近发言缓存 */
+  resolveUserName(qq: any, e?: any) {
+    if (!qq) return ''
+    const key = String(qq)
+    const gml = e?.bot?.gml?.get?.(e.group_id)
+    const member = gml?.get?.(qq) ?? gml?.get?.(key)
+    if (member?.card || member?.nickname) return String(member.card || member.nickname)
+    const friend = e?.bot?.fl?.get?.(qq) ?? e?.bot?.fl?.get?.(key)
+    if (friend?.card || friend?.nickname) return String(friend.card || friend.nickname)
+    return this.userNameCache.get(key) || ''
+  }
+
+  /** 格式化单个 at 消息段（徽章日志用） */
+  formatAt(item: any, e?: any) {
+    if (e?.self_id !== undefined && item?.qq == e.self_id) return '@Bot'
+    const label =
+      String(item?.text || item?.name || '')
+        .replace(/^@+/, '')
+        .trim() || this.resolveUserName(item?.qq, e)
+    return `@${label || this.shortId(item?.qq)}`
+  }
+
+  /** 提取消息中的所有 @ 列表（用于徽章日志前缀展示） */
+  extractAts(e: any) {
+    if (!Array.isArray(e?.message)) return []
+    const ats: string[] = []
+    for (const item of e.message) {
+      if (item?.type === 'at') ats.push(this.formatAt(item, e))
+    }
+    return ats
+  }
+
+  /** 提取消息中的附件标签（用于文字+图片/语音/文件混排时的日志预览） */
+  extractMediaTags(e: any) {
+    if (!Array.isArray(e?.message)) return []
+    const tags: string[] = []
+    let imageCount = 0
+    for (const item of e.message) {
+      if (!item || typeof item !== 'object') continue
+      switch (item.type) {
+        case 'image':
+          imageCount++
+          break
+        case 'record':
+          tags.push('[语音]')
+          break
+        case 'video':
+          tags.push('[视频]')
+          break
+        case 'file':
+          tags.push(`[文件${item.name ? `:${item.name}` : ''}]`)
+          break
+        case 'node':
+          tags.push(`[转发:${Array.isArray(item.data) ? item.data.length : 1}]`)
+          break
+      }
+    }
+    if (imageCount === 1) tags.unshift('[图片]')
+    else if (imageCount > 1) tags.unshift(`[图片×${imageCount}]`)
+    return tags
+  }
+
+  /** 判断消息是否包含引用回复 */
+  hasReply(e: any) {
+    return Boolean(e?.reply_id || (Array.isArray(e?.message) && e.message.some((m: any) => m?.type === 'reply')))
+  }
+
   /** 描述消息内容（日志用），输出如 `"你好" + @10001 + 图片(11.5KB)` */
-  describeMsg(msg: any): string {
+  describeMsg(msg: any, e?: any): string {
+    if (isBadgeLogStyle()) return this.describeMsgBadge(msg, e)
     if (msg === undefined || msg === null) return '(空)'
     const items = Array.isArray(msg) ? msg : [msg]
     const parts: string[] = []
@@ -77,8 +169,71 @@ class Util {
     return parts.join(' + ') || '(空)'
   }
 
+  /** 徽章风格的 describeMsg：@ 解析昵称、图片显示 MB、空文本段跳过 */
+  describeMsgBadge(msg: any, e?: any): string {
+    if (msg === undefined || msg === null) return '(空)'
+    const items = Array.isArray(msg) ? msg : [msg]
+    const parts: string[] = []
+    for (const item of items) {
+      if (typeof item !== 'object' || item === null) {
+        parts.push(`"${this.truncate(item)}"`)
+        continue
+      }
+      switch (item.type) {
+        case 'text': {
+          const t = this.truncate(item.text)
+          if (t) parts.push(`"${t}"`)
+          break
+        }
+        case 'image': {
+          let size = ''
+          if (Buffer.isBuffer(item.file)) {
+            const kb = item.file.length / 1024
+            size = kb >= 1024 ? ` ${(kb / 1024).toFixed(2)}MB` : ` ${kb.toFixed(1)}KB`
+          }
+          parts.push(`图片${size}`)
+          break
+        }
+        case 'record':
+          parts.push('语音')
+          break
+        case 'video':
+          parts.push('视频')
+          break
+        case 'file':
+          parts.push(`文件(${item.name || '未命名'})`)
+          break
+        case 'at':
+          parts.push(this.formatAt(item, e))
+          break
+        case 'reply':
+          parts.push('引用')
+          break
+        case 'face':
+          parts.push(`表情(${item.id})`)
+          break
+        case 'node':
+          parts.push(`转发(${Array.isArray(item.data) ? item.data.length : 1}节点)`)
+          break
+        case 'button':
+          parts.push('按钮')
+          break
+        case 'markdown':
+          parts.push('markdown')
+          break
+        case 'raw':
+          parts.push('raw')
+          break
+        default:
+          parts.push(item.type ? `${item.type}` : '未知段')
+      }
+    }
+    return parts.join(' + ') || '(空)'
+  }
+
   /** 事件场景描述（日志用），如 `群 测试群(888777666) · 测试用户(10001) · 主人` */
   describeScene(e: any, colored = false): string {
+    if (isBadgeLogStyle()) return this.describeSceneBadge(e, colored)
     const paint = (fn: (s: string) => string, text: any) => (colored ? fn(String(text)) : String(text))
     const scene: string[] = []
     const tags: string[] = []
@@ -103,6 +258,39 @@ class Util {
     return scene.join(' · ') || String(e.self_id ?? '')
   }
 
+  /** 徽章风格的场景描述：缩略长 ID、标签方括号、收紧分隔符 */
+  describeSceneBadge(e: any, colored = false): string {
+    const paint = (fn: (s: string) => string, text: any) => (colored ? fn(String(text)) : String(text))
+    const dim = (text: any) => paint(logger.gray, text)
+    const scene: string[] = []
+    const tags: string[] = []
+
+    if (e.isGroup || e.group_id) {
+      const gid = this.shortId(e.group_id)
+      const gname = e.group_name ? `${paint(logger.cyan, e.group_name)}` : ''
+      scene.push(`${dim('群')}${gname ? ` ${gname}` : ''}${dim(`(${gid})`)}`)
+      const who = e.sender?.card || e.sender?.nickname
+      if (who && e.user_id) this.rememberUserName(e.user_id, who)
+      const uid = this.shortId(e.user_id)
+      if (who) scene.push(`${paint(logger.magentaBright, who)}${dim(`(${uid})`)}`)
+      else if (e.user_id) scene.push(paint(logger.magentaBright, uid))
+    } else if (e.user_id) {
+      const who = e.sender?.nickname || e.sender?.card || ''
+      if (who && e.user_id) this.rememberUserName(e.user_id, who)
+      const uid = this.shortId(e.user_id)
+      scene.push(`${dim('私')}${who ? ` ${paint(logger.magentaBright, who)}` : ''}${dim(`(${uid})`)}`)
+    } else if (e.notice_type || e.request_type) {
+      scene.push(paint(logger.cyan, `${e.post_type}.${e.notice_type || e.request_type}`))
+    }
+
+    if (e.isMaster) tags.push('主人')
+    if (e.atBot) tags.push('@Bot')
+    if (e.hasAlias) tags.push('别名')
+    if (e.isPrivate) tags.push('私聊')
+    if (tags.length) scene.push(paint(logger.yellowBright, `[${tags.join('/')}]`))
+    return scene.join(' ') || String(e.self_id ?? '')
+  }
+
   /** 耗时着色：<300ms 绿、<1s 黄、再慢红 */
   colorCost(ms: number, colored = true) {
     const text = `${ms}ms`
@@ -122,9 +310,15 @@ class Util {
     if (!id) return cfg.bot?.log_align || 'JiuLi'
     if (!cfg.bot?.log_align) return id
     if (typeof id !== 'string') id = this.String(id)
-    const length = (cfg.bot.log_align.length - id.length) / 2
+    const width = (s: string) => {
+      let w = 0
+      for (const ch of s) w += ch.charCodeAt(0) > 0x7f ? 2 : 1
+      return w
+    }
+    const target = width(cfg.bot.log_align)
+    const length = (target - width(id)) / 2
     if (length > 0) id = `${' '.repeat(Math.ceil(length))}${id}${' '.repeat(Math.floor(length))}`
-    else if (length < 0) id = `${id.slice(0, cfg.bot.log_align.length - 1)}.`
+    else if (length < 0) id = `${id.slice(0, Math.max(1, target - 1))}.`
     return id
   }
 
