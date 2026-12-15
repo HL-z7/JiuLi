@@ -1,10 +1,30 @@
 declare class Util {
+    /** 最近发言过的 user_id → 昵称缓存（徽章日志里用于 @ 显示名字） */
+    userNameCache: Map<string, string>;
+    /** 缩短超长 ID（如官机 appId♦openid），普通 QQ/群号保持原样 */
+    shortId(id: any): string;
     /** 截断文本（日志预览用） */
     truncate(str: any, length?: number): string;
+    /** 记录 user_id → 昵称（上限 2000 条） */
+    rememberUserName(userId: any, name: any): void;
+    /** 查找用户显示名：优先消息段自带，其次群成员/好友缓存，最后最近发言缓存 */
+    resolveUserName(qq: any, e?: any): string;
+    /** 格式化单个 at 消息段（徽章日志用） */
+    formatAt(item: any, e?: any): string;
+    /** 提取消息中的所有 @ 列表（用于徽章日志前缀展示） */
+    extractAts(e: any): string[];
+    /** 提取消息中的附件标签（用于文字+图片/语音/文件混排时的日志预览） */
+    extractMediaTags(e: any): string[];
+    /** 判断消息是否包含引用回复 */
+    hasReply(e: any): boolean;
     /** 描述消息内容（日志用），输出如 `"你好" + @10001 + 图片(11.5KB)` */
-    describeMsg(msg: any): string;
+    describeMsg(msg: any, e?: any): string;
+    /** 徽章风格的 describeMsg：@ 解析昵称、图片显示 MB、空文本段跳过 */
+    describeMsgBadge(msg: any, e?: any): string;
     /** 事件场景描述（日志用），如 `群 测试群(888777666) · 测试用户(10001) · 主人` */
     describeScene(e: any, colored?: boolean): string;
+    /** 徽章风格的场景描述：缩略长 ID、标签方括号、收紧分隔符 */
+    describeSceneBadge(e: any, colored?: boolean): string;
     /** 耗时着色：<300ms 绿、<1s 黄、再慢红 */
     colorCost(ms: number, colored?: boolean): string;
     /** 日志中标记的消息来源（分发时写入，回复时读取） */

@@ -2,23 +2,4 @@ node_modules/
 logs/
 data/
 temp/
-pnpm-lock.yaml
-
-# 运行时配置（仅保留默认配置模板）
-/config/*
-!/config/default_config/
-/renderers/*/config.yaml
-
-# 第三方插件（仅保留项目内置插件目录）
-/plugins/*
-!/plugins/README.md
-!/plugins/adapter/
-!/plugins/demo/
-!/plugins/example/
-!/plugins/other/
-!/plugins/system/
-
-# 用户自定义 example 插件（仅保留模板说明与包配置）
-/plugins/example/*
-!/plugins/example/README.md
-!/plugins/example/package.json
+/config/config/
