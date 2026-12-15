@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.4.0](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.22...jiuli-v4.4.0) (2026-12-15)
+
+
+### ✨ 新功能
+
+* 日志风格可配置，默认保留原版格式 ([d8bda5a](https://github.com/HL-z7/JiuLi/commit/d8bda5a7a7545508e7ad52551668731fdaf663fa))
+
 ## [4.3.22](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.21...jiuli-v4.3.22) (2026-12-14)
 
 
