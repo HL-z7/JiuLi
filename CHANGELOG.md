@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.5.0](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.4.0...jiuli-v4.5.0) (2026-12-17)
+
+
+### ✨ 新功能
+
+* **update:** 全部更新改为并发执行并合并为单条转发聊天记录 ([cf931d0](https://github.com/HL-z7/JiuLi/commit/cf931d04576c0e1d8f021e9f8695dee4ae66f8eb))
+
 ## [4.4.0](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.3.22...jiuli-v4.4.0) (2026-12-15)
 
 
