@@ -230,7 +230,7 @@ export default class Update extends JiuLiPlugin {
   }
 
   /** 更新一个仓库：plugin 为空表示框架本体 */
-  async runUpdate(plugin = '') {
+  async runUpdate(plugin = '', opts = {}) {
     if (!(await Bot.fsStat(path.join(plugin ? `plugins/${plugin}` : '.', '.git')))) {
       await this.reply(
         plugin ? `「${plugin}」不是 git 仓库（没有 .git），无法更新` : '当前目录不是 git 仓库，无法更新框架',
@@ -260,7 +260,7 @@ export default class Update extends JiuLiPlugin {
 
     this.oldCommitId = await this.getCommitId(plugin)
     Bot.makeLog('mark', `${this.e?.logFnc || ''} 开始${type} ${this.typeName}`, 'Update')
-    if (!this.quiet) await this.reply(`开始${type} ${this.typeName}`)
+    if (!this.quiet && !opts.silentStart) await this.reply(`开始${type} ${this.typeName}`)
 
     const ret = await this.exec(cmd, plugin)
     if (ret.error && !(await this.gitErr(plugin, ret))) {
@@ -388,13 +388,76 @@ export default class Update extends JiuLiPlugin {
     if (updating) return this.reply('正在更新，请稍候再试')
 
     updating = true
+    this.isUp = false
+    this.isPkgUp = false
     try {
-      await this.runUpdate()
-      for (const dir of await fs.readdir('plugins').catch(() => [])) {
-        /** 只更新 git 仓库，非仓库目录（system / demo / 自建目录）静默跳过 */
-        if (!(await Bot.fsStat(path.join('plugins', dir, '.git')))) continue
-        await this.runUpdate(dir).catch(err => Bot.makeLog('error', [`更新 ${dir} 失败`, err], 'Update'))
+      const dirs = await fs.readdir('plugins').catch(() => [])
+      /** 只更新 git 仓库，非仓库目录（system / demo / 自建目录）静默跳过 */
+      const gitDirs = (
+        await Promise.all(
+          dirs.map(async dir => ((await Bot.fsStat(path.join('plugins', dir, '.git'))) ? dir : null)),
+        )
+      ).filter(Boolean)
+      const targets = ['', ...gitDirs]
+
+      const type = this.e?.msg?.includes('强制') ? '强制更新' : '更新'
+      if (!this.quiet) await this.reply(`开始全部${type}，共 ${targets.length} 个仓库`)
+
+      const results = await Promise.all(
+        targets.map(async plugin => {
+          const msgs = []
+          const name = plugin || 'JiuLi'
+          const task = new Update({
+            ...this.e,
+            reply: msg => {
+              if (!msg) return
+              if (msg.type === 'node' && Array.isArray(msg.data)) {
+                for (const item of msg.data) if (item?.message) msgs.push(item.message)
+              } else {
+                msgs.push(msg)
+              }
+            },
+          })
+          let ok = false
+          try {
+            ok = await task.runUpdate(plugin, { silentStart: true })
+          } catch (err) {
+            Bot.makeLog('error', [`更新 ${name} 失败`, err], 'Update')
+            msgs.push(`「${name}」更新异常：${err?.message || err}`)
+          }
+          return { name, ok, isUp: task.isUp, isPkgUp: task.isPkgUp, msgs }
+        }),
+      )
+
+      const updated = []
+      const failed = []
+      const latest = []
+      for (const r of results) {
+        if (r.isUp) {
+          this.isUp = true
+          updated.push(r)
+        } else if (!r.ok) {
+          failed.push(r)
+        } else {
+          latest.push(r)
+        }
+        if (r.isPkgUp) this.isPkgUp = true
       }
+
+      const forwardMsgs = []
+      if (updated.length || failed.length || !this.quiet) {
+        forwardMsgs.push(
+          `全部${type}完成（共 ${targets.length} 个：更新 ${updated.length} / 最新 ${latest.length} / 失败 ${failed.length}）`,
+        )
+        for (const r of updated) forwardMsgs.push(...r.msgs)
+        for (const r of failed) forwardMsgs.push(...r.msgs)
+        if (!this.quiet && latest.length) {
+          forwardMsgs.push(latest.flatMap(r => r.msgs).join('\n\n'))
+        }
+      }
+
+      if (forwardMsgs.length) await this.reply(Bot.makeForwardArray(forwardMsgs))
+
       if (this.isPkgUp) await this.updatePackage()
       if (this.isUp) this.restart()
     } finally {
