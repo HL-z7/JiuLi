@@ -1,3 +1,4 @@
+import { type LoadTiming } from './plugin-load.js';
 import type { JiuLiEvent, PluginEntry } from './types.js';
 /**
  * 把插件的 priority 规整成可参与比较的数字。
@@ -142,11 +143,11 @@ declare class PluginsLoader {
     importPlugin(file: {
         name: string;
         path: string;
-    }, packageErr?: any[]): Promise<boolean>;
+    }, packageErr?: any[], timing?: LoadTiming): Promise<boolean>;
     loadPlugin(file: {
         name: string;
         path: string;
-    }, p: any): Promise<void>;
+    }, p: any, timing?: LoadTiming): Promise<void>;
     registerHandlers(pluginInstance: any, namespace?: any): void;
     /** 缺依赖的汇总提示（单个插件的报错已在 importPlugin 里逐条给出） */
     packageTips(packageErr: any[]): void;
