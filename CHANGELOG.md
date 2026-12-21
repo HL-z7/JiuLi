@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.5.1](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.5.0...jiuli-v4.5.1) (2026-12-21)
+
+
+### ⚡ 性能优化
+
+* 默认自动选择插件加载并发数，优化目录扫描和超时清理 ([b37c135](https://github.com/HL-z7/JiuLi/commit/b37c135a039f74ac5847a5a500cda9ff6f4358a8))
+
 ## [4.5.0](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.4.0...jiuli-v4.5.0) (2026-12-17)
 
 
