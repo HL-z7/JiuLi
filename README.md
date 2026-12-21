@@ -118,6 +118,18 @@ CLI 用法 `node jiuli <命令>`（等价 `pnpm jiuli`）：
   `bot.yaml → no_handler_tip` / `no_handler_tip_prefix`）
 - 插件并行导入，启动慢时看「启动关键路径」那一行（详见[排查](docs/architecture.md#启动耗时分析)）
 
+## 插件并发加载
+
+在 `config/config/jiuli.yaml` 已有的 `perf` 下修改以下设置，重启后生效。
+
+```yaml
+perf:
+  load_concurrency: auto
+```
+
+- `load_concurrency` 控制同时导入的入口数。带 `index.js` 的目录算一个入口。默认 `auto` 按可用 CPU 数取 1～8。已有的手动配置继续生效，填 1 串行导入，也可以填大于 8 的正整数。插件同步计算多时，提高并发未必加速。
+- 启动日志显示峰值并发、上限和各阶段耗时。debug 日志最多列出 8 个慢入口的导入时间、构造总耗时和最长一次 init 耗时。并发等待与共享依赖的耗时有重叠，不能直接相加。
+
 ## 热重载
 
 内核监听整个 `plugins/` 目录，新增 / 修改 / 删除 js、新建插件目录约 2 秒内自动生效

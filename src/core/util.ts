@@ -794,7 +794,14 @@ class Util {
 
   sleepTimeout = Symbol('timeout')
   sleep(time?: number, promise?: Promise<any>): any {
-    if (promise) return Promise.race([promise, this.sleep(time)])
+    if (promise) {
+      // 导入提前结束（包括失败）时立即释放超时句柄。
+      let timer: NodeJS.Timeout
+      const timeout = new Promise<symbol>(resolve => {
+        timer = setTimeout(resolve, time ?? 0, this.sleepTimeout)
+      })
+      return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+    }
     return timers.setTimeout(time ?? 0, this.sleepTimeout)
   }
 

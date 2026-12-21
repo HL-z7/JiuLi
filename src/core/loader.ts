@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { loadConcurrency, type LoadTiming } from './plugin-load.js'
 import schedule from 'node-schedule'
 import chokidar from 'chokidar'
 import moment from 'moment'
@@ -183,22 +184,19 @@ class PluginsLoader {
 
   async getPlugins() {
     const files = await fs.readdir(this.dir, { withFileTypes: true }).catch(() => [] as any[])
+    const dirs = files.filter(val => val.isDirectory() && !this.aliasDirs.has(val.name))
+    // 分组并发探测，按 readdir 原顺序合并，避免改变串行插件的依赖顺序。
     const ret: Array<{ name: string; path: string }> = []
-    for (const val of files) {
-      if (!val.isDirectory() || this.aliasDirs.has(val.name)) continue
-      const tmp = { name: val.name, path: `../../${this.dir}/${val.name}` }
-
-      if (await util.fsStat(`${this.dir}/${val.name}/index.js`)) {
-        tmp.path = `${tmp.path}/index.js`
-        ret.push(tmp)
-        continue
-      }
-
-      const apps = await fs.readdir(`${this.dir}/${val.name}`, { withFileTypes: true })
-      for (const app of apps) {
-        if (!app.isFile() || !app.name.endsWith('.js')) continue
-        ret.push({ name: `${tmp.name}/${app.name}`, path: `${tmp.path}/${app.name}` })
-      }
+    for (let i = 0; i < dirs.length; i += 8) {
+      const groups = await Promise.all(dirs.slice(i, i + 8).map(async ({ name }) => {
+        const root = this.dir + '/' + name
+        const base = '../../' + root
+        if (await util.fsStat(root + '/index.js')) return [{ name, path: base + '/index.js' }]
+        const apps = await fs.readdir(root, { withFileTypes: true })
+        return apps.filter(app => app.isFile() && app.name.endsWith('.js'))
+          .map(app => ({ name: name + '/' + app.name, path: base + '/' + app.name }))
+      }))
+      for (const group of groups) for (const entry of group) ret.push(entry)
     }
     return ret
   }
@@ -244,7 +242,9 @@ class PluginsLoader {
      * 这里在**任何插件之前**把 `#miao` 求值完：它自身不依赖 genshin（安全方向），
      * 之后插件 import 它全是缓存命中，那个 TDZ 不可能再发生。没装 miao / 它自己坏了都只记 debug。
      */
+    const beforePreload = Date.now()
     await preloadMiao()
+    const beforeScan = Date.now()
 
     const files = await this.getPlugins()
     this.pluginCount = 0
@@ -252,9 +252,10 @@ class PluginsLoader {
     const packageErr: any[] = []
     const loadStart = Date.now()
 
-    /** 还没就绪的插件：等待期间每 5 秒报一次进度，避免「卡住了一样没输出」 */
-    const pending = new Set(files.map(f => f.name))
-    /** 正在导入的文件：pending 还含排队未开始的，进度里点名它们会误导 */
+    // 仅在本轮加载期间保存分阶段耗时。
+    const timings = new Map<string, LoadTiming>()
+    let peak = 0
+    /** 正在导入的文件：队列还含未开始的，进度里点名它们会误导 */
     const inflight = new Set<string>()
     const report = setInterval(() => {
       if (!inflight.size) return
@@ -275,10 +276,12 @@ class PluginsLoader {
      * 不能一次全放出去：Node 的 ESM 加载器在「多个模块同时求值、其中又有顶层 await」时
      * 会出现锁竞争，实测在 96 个插件的机器上会整体卡死（每个都开始导入、一个都不完成，
      * 事件循环却空闲、没有任何句柄 —— 承诺型死锁）；串行导入同样的插件只要 10 秒。
-     * 并发数可用 config/jiuli.yaml → perf.load_concurrency 调整（1 即完全串行）。
+     * 并发数可用 config/config/jiuli.yaml → perf.load_concurrency 调整（1 即完全串行）。
      */
-    const concurrency = Math.max(1, Math.min(Number(cfg.getPerf().load_concurrency) || 4, files.length))
+    const perf = cfg.getPerf()
+    const concurrency = loadConcurrency(perf.load_concurrency, files.length)
     const queue = [...files]
+    const importStart = Date.now()
     /** 一旦有插件超时，说明加载器被它卡住了：继续导入只会一个个耗完超时，直接收工 */
     let stalled = false
     let stalledBy = ''
@@ -289,8 +292,12 @@ class PluginsLoader {
         const timeout = Math.max(1000, Number(cfg.bot.plugin_load_timeout) * 1000 || 0)
         const started = Date.now()
         inflight.add(file.name)
+        peak = Math.max(peak, inflight.size)
+        const timing = { importMs: 0, constructMs: 0, initMs: 0 }
         try {
-          if ((await util.sleep(timeout, this.importPlugin(file, packageErr))) === util.sleepTimeout) {
+          const result = await util.sleep(timeout, this.importPlugin(file, packageErr, timing))
+          if (result === true) timings.set(file.name, timing)
+          if (result === util.sleepTimeout) {
             stalled = true
             stalledBy = file.name
             /** 队列里还没轮到导入的文件 + 其他 worker 在飞的文件：并发下两个 worker 都可能进来，只记一次 */
@@ -323,7 +330,6 @@ class PluginsLoader {
           util.makeLog('debug', [`${file.name} 加载异常详情`, e], 'Plugin')
         } finally {
           inflight.delete(file.name)
-          pending.delete(file.name)
         }
       }
     }
@@ -331,6 +337,7 @@ class PluginsLoader {
       Array.from({ length: concurrency }, () => worker()),
     )
     clearInterval(report)
+    const importEnd = Date.now()
 
     this.packageTips(packageErr)
     this.createTask()
@@ -352,11 +359,16 @@ class PluginsLoader {
      * 「本轮未加载」（线上表现是两次启动插件数一样、文件名每次换一个）。
      */
     this.reportNeverImported(files, stalledBy)
+    util.makeLog('info', `入口 ${files.length} 个 · 并发峰值/上限 ${peak}/${concurrency} · 预加载 ${beforeScan - beforePreload}ms · 扫描 ${loadStart - beforeScan}ms · 导入及初始化 ${importEnd - importStart}ms · 注册任务及索引 ${Date.now() - importEnd}ms`, 'Plugin')
     /** 并行导入下记录的是"开始加载 → 该插件就绪"（含公共依赖解析开销），不代表插件自身有问题 */
     const sorted = Object.entries(this.load_time).sort((a, b) => b[1] - a[1])
     const slow = sorted.filter(([, t]) => t > 200).slice(0, 8)
     if (slow.length)
       util.makeLog('debug', `就绪最慢：${slow.map(([f, t]) => `${f} ${t}ms`).join(' · ')}`, 'Plugin')
+    for (const [name] of slow) {
+      const t = timings.get(name)
+      if (t) util.makeLog('debug', `${name} 导入 ${t.importMs}ms · 构造合计 ${t.constructMs}ms · 最长 init ${t.initMs}ms`, 'Plugin')
+    }
     const key = sorted.slice(0, 3).filter(([, t]) => t > 1000)
     if (key.length)
       util.makeLog(
@@ -606,7 +618,7 @@ class PluginsLoader {
     }
   }
 
-  async importPlugin(file: { name: string; path: string }, packageErr?: any[]) {
+  async importPlugin(file: { name: string; path: string }, packageErr?: any[], timing?: LoadTiming) {
     const start_time = Date.now()
     let success = true
     /** 先登记模块归属，插件图里的相对导入才能归到自己的重载代数下 */
@@ -622,6 +634,7 @@ class PluginsLoader {
     try {
       await runAsLoading(file.name, async () => {
         const module: any = await import(file.path)
+        if (timing) timing.importMs = Date.now() - start_time
         const app = module.apps ? { ...module.apps } : module
         /**
          * 同一个类可能既作 default 又作具名导出（如 system/restart.js 的 Restart），
@@ -634,7 +647,7 @@ class PluginsLoader {
             const item = app[key]
             if (seen.has(item)) continue
             seen.add(item)
-            pluginArray.push(this.loadPlugin(file, item))
+            pluginArray.push(this.loadPlugin(file, item, timing))
           }
         } finally {
           // 等所有 init 收尾后再清理，避免资源在卸载后才创建。
@@ -695,12 +708,14 @@ class PluginsLoader {
     return success
   }
 
-  async loadPlugin(file: { name: string; path: string }, p: any) {
+  async loadPlugin(file: { name: string; path: string }, p: any, timing?: LoadTiming) {
     if (!p?.prototype) return
     this.pluginCount++
     this.pluginCountMap.set(file.name, (this.pluginCountMap.get(file.name) ?? 0) + 1)
 
+    const constructStart = timing ? Date.now() : 0
     const init = new p()
+    if (timing) timing.constructMs += Date.now() - constructStart
     const instances = this.initInstances.get(file.name) ?? new Set<any>()
     this.initInstances.set(file.name, instances)
     instances.add(init)
@@ -708,7 +723,12 @@ class PluginsLoader {
     init.__key = String(file.name).split('/')[0]
     util.makeLog('debug', `加载插件 [${file.name}][${init.name}]`, 'Plugin')
     /** init() 返回 "return" 表示跳过加载 */
-    if (init.init && (await init.init()) === 'return') return
+    if (init.init) {
+      const initStart = timing ? Date.now() : 0
+      const result = await init.init()
+      if (timing) timing.initMs = Math.max(timing.initMs, Date.now() - initStart)
+      if (result === 'return') return
+    }
     this.collectTask(init.task, init.name, file.name, init)
     const instance = init
     if (instance.rule)
