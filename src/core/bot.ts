@@ -360,7 +360,8 @@ export default class JiuLiBot extends EventEmitter {
   /** 入站连接上限：留出 FD 给 QQ 适配器与日志文件，公网刷连接时先把框架核心保住 */
   private static MAX_CONNECTIONS = 512
   private urlForLog(url: any) {
-    const str = String(url || '/')
+    // 查询参数可携带鉴权凭证，连接标识和异常日志都只保留路径。
+    const str = String(url || '/').split('?', 1)[0]
     return str.length > JiuLiBot.MAX_LOG_URL ? `${str.slice(0, JiuLiBot.MAX_LOG_URL)}…(${str.length}B)` : str
   }
 
@@ -435,7 +436,7 @@ export default class JiuLiBot extends EventEmitter {
     const now = Date.now()
     if (now - this.lastBusyLog > 10000) {
       this.lastBusyLog = now
-      util.makeLog('warn', ['请求到达时服务未就绪', stage, { url: req.originalUrl || req.url }], 'Server')
+      util.makeLog('warn', ['请求到达时服务未就绪', stage, { url: this.urlForLog(req.originalUrl || req.url) }], 'Server')
     }
     if (req.res?.status) {
       try {
@@ -499,9 +500,9 @@ ${stage}`
    * 面板自带登录（会话 / JWT），`/File` 是带 ULID 的一次性文件地址（要发给 QQ 客户端取图），
    * 这两类没有 token 也必须能访问。其余路径一律走鉴权。
    */
-  private isPublicPath(pathname: string) {
+  private isPublicPath(pathname: string, extra: string[] = []) {
     /** 配置里的前缀 + 运行时由插件自己登记的（面板挂载时 push，省得用户手改配置） */
-    const list = [...(Array.isArray(cfg.server.public) ? cfg.server.public : []), ...((this.express as any).public || [])]
+    const list = [...(Array.isArray(cfg.server.public) ? cfg.server.public : []), ...this.express.public, ...extra]
     for (const item of list) {
       if (!item || typeof item !== 'string') continue
       const base = item === '/' ? '/' : item.replace(/\/+$/, '')
@@ -542,7 +543,7 @@ ${stage}`
     }
     util.makeLog(
       fails <= 3 ? 'error' : 'debug',
-      ['HTTP', req.method, '请求', this.urlForLog(req.originalUrl), '拒绝', reason, { headers }],
+      ['HTTP', req.method, '请求', this.urlForLog(req.originalUrl || req.url), '拒绝', reason, { headers }],
       `${req.sid} <≠ ${req.rid}`,
       true,
     )
@@ -562,17 +563,27 @@ ${stage}`
 
     req.rid ??= `${req.ip}:${req.socket?.remotePort}`
     req.sid ??= `${req.protocol}://${req.hostname}:${req.socket?.localPort}${this.urlForLog(req.originalUrl)}`
-    /** upgrade 请求没有 req.path / originalUrl，只能从 req.url 取 */
-    const fullUrl = String(req.originalUrl || req.url || '/')
-    const pathname = fullUrl.split('?')[0]
-    /** 根路径只是跳转（面板入口 / 配置的 redirect），不放任何数据 */
-    if (pathname === '/' || this.isPublicPath(pathname)) return req.next?.()
+    const pathname = this.requestPath(req.originalUrl || req.url)
+    if (!pathname) return req.res.sendStatus(400)
+    if (this.authorizePath(req, pathname)) return req.next()
+    return false
+  }
 
-    for (const i of req.app?.skip_auth || []) if (fullUrl.startsWith(i)) return req.next?.()
+  /** 仅接受站内路径。拒绝会被 URL 解析器折叠的路径段，避免鉴权和分发对目标的理解不同。 */
+  private requestPath(target: string): string | null {
+    if (!target?.startsWith('/') || target.startsWith('//') || target.includes('#')) return null
+    const pathname = target.split('?', 1)[0]
+    if (pathname.includes('\\') || /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(pathname)) return null
+    return pathname
+  }
+
+  private authorizePath(req: any, pathname: string, upgrade = false): boolean {
+    /** 根路径只是跳转（面板入口 / 配置的 redirect），不放任何数据 */
+    if (pathname === '/' || this.isPublicPath(pathname, req.app?.skip_auth)) return true
 
     const auth = cfg.server.auth
     if (auth && typeof auth === 'object' && Object.keys(auth).length) {
-      if (this.checkAuth(req, auth)) return req.next?.()
+      if (this.checkAuth(req, auth)) return true
       return this.denyAuth(req, '鉴权失败')
     }
 
@@ -581,15 +592,19 @@ ${stage}`
      * /OneBotv11 允许外部伪造任意事件（含主人身份），公网裸奔等于把机器交出去。
      * 确实要公网免鉴权访问全部接口，把 server.yaml 的 allow_remote 置 true。
      */
-    if (this.isLocalRequest(req)) return req.next?.()
+    /** 网页也能发起本机 WS 连接，不能仅凭浏览器所在机器的地址信任它。 */
+    if (this.isLocalRequest(req)) {
+      if (!upgrade || req.headers?.origin === undefined) return true
+      if (cfg.server.allow_remote !== true) return this.denyAuth(req, '带 Origin 的 WebSocket 连接需要鉴权')
+    }
     if (cfg.server.allow_remote === true) {
       util.makeLog(
         'warn',
-        ['HTTP', req.method, '请求', this.urlForLog(req.originalUrl), '在 allow_remote 下免鉴权放行'],
+        ['HTTP', req.method, '请求', this.urlForLog(req.originalUrl || req.url), '在 allow_remote 下免鉴权放行'],
         `${req.sid} <= ${req.rid}`,
         true,
       )
-      return req.next?.()
+      return true
     }
     return this.denyAuth(req, '未配置 server.auth，公网访问已拒绝（面板类路径可加进 server.yaml 的 server.public）')
   }
@@ -658,7 +673,9 @@ ${stage}`
     let wsUrl: URL
     try {
       /** base 只用字面量：这里只需要 pathname / query，IPv6 形态的 host 不能直接拼进 base */
-      wsUrl = new URL(req.url || '/', 'http://localhost')
+      const pathname = this.requestPath(req.url)
+      wsUrl = new URL(req.url, 'http://localhost')
+      if (!pathname || pathname !== wsUrl.pathname) throw new Error('Invalid WebSocket path')
     } catch {
       /** upgrade 请求的 URL 解析不了时直接 400，别带着 undefined 往下走 */
       socket.write('HTTP/1.1 400 Bad Request\r\n\r\n')
@@ -666,7 +683,7 @@ ${stage}`
     }
     req.sid = `ws://${host}${this.urlForLog(req.url)}`
     req.query = Object.fromEntries(wsUrl.searchParams.entries())
-    if (this.serverAuth(req) === false) {
+    if (!this.authorizePath(req, wsUrl.pathname, true)) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n')
       return socket.destroy()
     }
@@ -678,8 +695,8 @@ ${stage}`
       msg.query = `${wsUrl.search.length}B ${keys.slice(0, 12).join(',')}${keys.length > 12 ? '…' : ''}`
     }
 
-    /** 用 pathname 选处理器：带 query 或多余斜杠时 req.url 切分不可靠 */
-    const path = wsUrl.pathname.split('/').filter(Boolean)[0]
+    /** 和鉴权使用完全相同的路径，处理器按首段注册。 */
+    const path = wsUrl.pathname.split('/')[1]
     if (!path || !(path in this.wsf)) {
       util.makeLog('error', ['WebSocket 处理器', path, '不存在', msg], `${req.sid} <≠> ${req.rid}`, true)
       socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
@@ -916,6 +933,8 @@ ${stage}`
   /* ==================== 事件分发 ==================== */
 
   prepareEvent(data: JiuLiEvent) {
+    /** 细分事件监听器在 loader 之前执行，同样不能信任上报的权限字段。 */
+    data.isMaster = false
     if (!this.bots[data.self_id as string]) return
     if (!data.bot)
       Object.defineProperty(data, 'bot', {
@@ -950,6 +969,7 @@ ${stage}`
 
     if (data.bot.adapter?.id) data.adapter_id = data.bot.adapter.id
     if (data.bot.adapter?.name) data.adapter_name = data.bot.adapter.name
+    data.isMaster = cfg.isMasterEvent(data)
 
     const segment = ensureGlobalSegment()
     for (const i of [data.friend, data.group, data.member]) {
@@ -968,6 +988,16 @@ ${stage}`
 
   /** 逐级 emit：message.group.normal → message.group → message */
   em(name = '', data: JiuLiEvent = {} as JiuLiEvent) {
+    // ICQQ 的真实消息来自已登录的 SDK。身份冲突时连同上下文和直接订阅一起拦截。
+    if (name === 'message' || name.startsWith('message.')) {
+      const bot = this.bots[data.self_id]
+      if (bot?.adapter?.name === 'ICQQ') {
+        if (data.client && data.client !== bot.sdk) return
+        if (data.bot && data.bot !== bot) return
+        data.adapter_name = 'ICQQ'
+        if (!data.anonymous && data.sub_type !== 'anonymous' && !cfg.hasValidIdentity(data)) return
+      }
+    }
     this.prepareEvent(data)
     while (true) {
       this.emit(name, data)
@@ -1165,7 +1195,7 @@ ${stage}`
 
   /** 等待主人消息 */
   getMasterMsg(options?: TextMessageWaitOptions) {
-    return this.getTextMsg((data: any) => cfg.master[data.self_id]?.includes(String(data.user_id)), options)
+    return this.getTextMsg((data: JiuLiEvent) => cfg.isMasterEvent(data), options)
   }
 
   /** 给全部主人发送消息 */

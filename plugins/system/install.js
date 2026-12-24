@@ -88,12 +88,15 @@ export default class Install extends JiuLiPlugin {
     if (!key) return this.list()
 
     /** 直接给地址时按地址装，否则查名单 */
-    const fromUrl = /^(https?:\/\/|git@)/.test(key) || key.endsWith('.git')
-    const url = fromUrl ? key : list[short[key] || key]
+    const fromUrl = /^(?:https?:\/\/|ssh:\/\/|git@)/.test(key)
+    const alias = Object.hasOwn(short, key) ? short[key] : key
+    const url = fromUrl ? key : Object.hasOwn(list, alias) ? list[alias] : null
     if (!url)
       return this.reply(`没有「${key}」这个插件\n发送 #安装插件 看可安装列表，或 #安装插件 <git 地址>`)
 
-    const name = fromUrl ? this.dirName(url) : short[key] || key
+    const name = fromUrl ? this.dirName(url) : alias
+    if (!/^[\p{L}\p{N}_][\p{L}\p{N}_.-]*$/u.test(name) || name.endsWith('.') || /[\s\\\x00-\x1f]/.test(url))
+      return this.reply('插件地址或目录名不合法')
     const dir = `plugins/${name}`
     if (await Bot.fsStat(dir)) return this.reply(`「${name}」已存在，发送 #更新${name} 可更新`)
 
@@ -102,7 +105,8 @@ export default class Install extends JiuLiPlugin {
       await this.reply(`开始安装「${name}」\n${url}`)
       Bot.makeLog('mark', `开始安装 ${name} · ${url}`, 'Install')
 
-      const ret = await this.exec(`git clone --depth 1 --single-branch "${url}" "${dir}"`)
+      // Bot.exec 的数组形式走 execFile，仓库地址和目录均作为独立参数传递。
+      const ret = await this.exec(['git', 'clone', '--depth', '1', '--single-branch', '--', url, dir])
       if (ret.error) {
         Bot.makeLog('mark', `${name} 安装失败`, 'Install')
         return this.gitErr(name, ret.error.message, ret.stdout)

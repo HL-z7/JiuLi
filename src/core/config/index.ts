@@ -8,6 +8,11 @@ import path from 'node:path'
 import chokidar from 'chokidar'
 import EventEmitter from 'node:events'
 import { logger } from '../log.js'
+import type { JiuLiEvent } from '../types.js'
+
+function validId(id: unknown): id is string | number {
+  return typeof id === 'string' ? id.length > 0 : typeof id === 'number' && Number.isSafeInteger(id) && id > 0
+}
 
 /** id 对齐到 log_align 宽度（此处自带实现：util 依赖 config，反向 import 会成环） */
 function makeId(id: string) {
@@ -144,7 +149,7 @@ class Cfg {
     let master = other.master || []
     if (!Array.isArray(master)) master = [master]
 
-    const masters: Record<string, string[]> = {}
+    const masters: Record<string, string[]> = Object.create(null)
     for (let i of master) {
       i = String(i).split(':')
       const bot_id = i.shift() as string
@@ -152,7 +157,37 @@ class Cfg {
       if (Array.isArray(masters[bot_id])) masters[bot_id].push(user_id)
       else masters[bot_id] = [user_id]
     }
-    return (this.config['config.other'].masters = masters)
+    Object.defineProperty(other, 'masters', { value: masters, configurable: true })
+    return masters
+  }
+
+  /** 仅本机 stdin 适配器设置此标记，协议事件无法通过 JSON 携带 Symbol。 */
+  isLocalStdin(e: JiuLiEvent) {
+    return e.self_id === 'stdin' && e.user_id === 'stdin' && (e as any)[Symbol.for('jiuli.internal.stdin')] === true
+  }
+
+  /** 主人判断和验证码绑定使用相同的身份校验，禁止对象/数组被隐式转换成账号。 */
+  hasValidIdentity(e: JiuLiEvent): boolean {
+    const { self_id, user_id } = e
+    if (!validId(self_id) || !validId(user_id)) return false
+    if (self_id === 'stdin') return this.isLocalStdin(e)
+    if (e.post_type !== 'message' && !e.message_type) return true
+    if (e.anonymous || e.sub_type === 'anonymous') return false
+    const sameUser = (id: unknown) => validId(id) && String(id) === String(user_id)
+    const icqq = e.bot?.adapter?.name === 'ICQQ' || e.adapter_name === 'ICQQ'
+    if ((icqq || e.sender?.user_id != null) && !sameUser(e.sender?.user_id)) return false
+    if (icqq) {
+      if (e.message_type === 'private' && !sameUser(e.from_id)) return false
+      if (e.member?.user_id != null && !sameUser(e.member.user_id)) return false
+      if (e.bot?.sdk?.uin != null && String(e.bot.sdk.uin) !== String(self_id)) return false
+    }
+    return true
+  }
+
+  isMasterEvent(e: JiuLiEvent): boolean {
+    if (!this.hasValidIdentity(e)) return false
+    const users = this.master[e.self_id]
+    return Array.isArray(users) && users.includes(String(e.user_id))
   }
 
   get masterQQ(): Array<number | string> {

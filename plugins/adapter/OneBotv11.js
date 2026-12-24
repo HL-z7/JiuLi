@@ -19,7 +19,7 @@ Bot.adapter.push(
       const request = { action, params, echo }
       ws.sendMsg(request)
       const cache = Promise.withResolvers()
-      this.echo.set(echo, cache)
+      this.echo.set(echo, { ws, resolve: cache.resolve })
       const timeout = setTimeout(() => {
         cache.reject(Bot.makeError("请求超时", request, { timeout: this.timeout }))
         Bot.makeLog("error", ["请求超时", request], data.self_id)
@@ -1517,11 +1517,24 @@ Bot.adapter.push(
       }
 
       if (data.post_type) {
-        if (data.meta_event_type !== "lifecycle" && !Bot.uin.includes(data.self_id)) {
-          Bot.makeLog("warn", `找不到对应Bot，忽略消息：${logger.magenta(data.raw)}`, data.self_id)
-          return false
-        }
-        data.bot = Bot[data.self_id]
+        // 只允许当前连接上报自己注册的账号，保留本地适配器和框架属性。
+        const id = data.self_id
+        if ((!Number.isSafeInteger(id) && typeof id !== "string") || !id || id === "stdin" || id === "mock") return false
+        const current = Object.hasOwn(Bot.bots, id) ? Bot.bots[id] : undefined
+        if (data.post_type === "meta_event" && data.meta_event_type === "lifecycle") {
+          if (current) {
+            // 协议端重连时旧连接可能还没被服务端判定断开，同一适配器的新连接接管该账号
+            if (current.adapter?.name !== this.name) return false
+            if (current.ws !== ws) {
+              try {
+                current.ws?.close?.(1000, "replaced")
+              } catch {}
+            }
+          } else if (id in Bot) return false
+        } else if (!current || current.ws !== ws) return false
+        data.bot = current
+        // 权限和联系人由框架从当前账号派生，不能复用协议包内的同名对象。
+        for (const key of ["isMaster", "friend", "group", "member"]) delete data[key]
 
         switch (data.post_type) {
           case "meta_event":
@@ -1538,7 +1551,7 @@ Bot.adapter.push(
         }
       } else if (data.echo) {
         const cache = this.echo.get(data.echo)
-        if (cache) return cache.resolve(data)
+        if (cache?.ws === ws) return cache.resolve(data)
       }
       Bot.makeLog("warn", `未知消息：${logger.magenta(data.raw)}`, data.self_id)
     }

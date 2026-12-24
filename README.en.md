@@ -44,8 +44,11 @@ Foreground debugging lets you type commands in the terminal:
 ```bash
 node .
 > #玖璃帮助
-> #设置主人
 ```
+
+To register an owner, send `#设置主人` in a private chat with the bot. Check the bot and applicant IDs in the terminal and enter the code in the same chat within 120 seconds. Each code allows one attempt. Existing owners can request pending codes in a private chat with the same bot using `#设置主人验证码`.
+
+Keep protocol WebSocket routes out of `server.public`. Connections with an `Origin` header cannot use the local network exemption. Configure a matching access token on both ends.
 
 CLI: `node jiuli <command>` (`s` start, `x` stop, `r` restart, `l` log, `st` status, `c` create plugin, `a` add plugin, `b` build).
 

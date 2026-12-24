@@ -47,8 +47,9 @@ git clone -b release --depth 1 https://gh-proxy.org/https://github.com/HL-z7/Jiu
 ```bash
 node .
 > #玖璃帮助
-> #设置主人
 ```
+
+绑定主人时，用要绑定的账号私聊机器人发送 `#设置主人`，在运行终端核对机器人和申请人账号后，120 秒内在原会话输入验证码。已有主人可私聊同一机器人发送 `#设置主人验证码` 查看待验证的申请。验证码只能尝试一次。
 
 CLI 用法 `node jiuli <命令>`（等价 `pnpm jiuli`）：
 
@@ -268,6 +269,7 @@ node jiuli a <插件仓库地址>     # 或手动复制目录后 pnpm install
 - `jiuli.yaml`：`compat.spoof_yunzai`、`redis_fallback`、`perf.*`
 - `group.yaml`：群冷却、`enable` / `disable` 功能开关
 - `server.yaml`：`url` / `port`（默认 1721）、`auth`（`access_token: <密钥>`，支持同名请求头、`Authorization: Bearer` 或 query 参数）、`public`（免鉴权路径前缀，面板类插件挂载的路径要加进来，例如 `/hl-icqq-web`、`/hl-qqbot-web`；插件也可以在挂载时 push 到 `Bot.express.public` 自行登记）、`trust_local_network`（未配 `auth` 时内网直连是否免鉴权，默认 `true`）、`allow_remote`（未配 `auth` 时是否允许公网直连，默认 `false`）
+  - 公开路径按完整路径段匹配。请将协议端的 WebSocket 路径保留在鉴权范围内。带 `Origin` 的连接无法使用本机或内网免鉴权，请给协议端和服务器配置相同的令牌。
 
 ## 开发
 

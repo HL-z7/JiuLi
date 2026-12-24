@@ -3,7 +3,9 @@ import { ulid } from 'ulid'
 import YAML from 'yaml'
 import { JiuLiPlugin, cfg } from 'jiuli'
 
-const code = {}
+const pending = new Map()
+const lifetime = 120
+const keyOf = e => JSON.stringify([String(e.self_id), String(e.user_id)])
 /** 用户配置目录（支持 JIULI_CONFIG_DIR 覆盖） */
 const configFile = () => `${cfg.userDir}other.yaml`.replace(/\\/g, '/').replace(/\/+/g, '/')
 
@@ -28,8 +30,13 @@ export default class Master extends JiuLiPlugin {
   }
 
   code() {
+    if (!cfg.isMasterEvent(this.e)) return false
+    if (this.e.message_type !== 'private' || this.e.group_id) return this.reply('请私聊查看验证码', true)
     let msg = ''
-    for (const i in code) msg += `[${i}] ${code[i]}\n`
+    for (const entry of pending.values()) {
+      if (entry.expires <= Date.now() || entry.bot !== String(this.e.self_id)) continue
+      msg += `[${entry.bot}:${entry.user}] ${entry.code}\n`
+    }
     return this.reply(msg.trim() || '暂无验证码', true)
   }
 
@@ -103,28 +110,36 @@ export default class Master extends JiuLiPlugin {
 
   /** 不带目标 → 验证码流程；带 @/QQ 号 → 主人直接添加 */
   master() {
+    if (!cfg.hasValidIdentity(this.e)) return false
     const qq = this.getTargetQQ()
     if (qq) {
-      if (!this.e.isMaster) return this.reply('只有主人可以直接添加，请发送 #设置主人 走验证码流程', true)
+      if (!cfg.isMasterEvent(this.e)) return this.reply('只有主人可以直接添加，请发送 #设置主人 走验证码流程', true)
       return this.addMaster(qq)
     }
     if (this.e.isMaster) return this.reply(`[${this.e.user_id}] 已经为主人`, true)
 
-    code[`${this.e.self_id}:${this.e.user_id}`] = ulid()
-    Bot.makeLog(
-      'mark',
-      `${logger.cyan(`[${this.e.user_id}]`)} 设置主人验证码 ${logger.green(code[`${this.e.self_id}:${this.e.user_id}`])}`,
-      'JiuLi',
-    )
-    this.setContext('verify')
+    const key = keyOf(this.e)
+    const entry = {
+      bot: String(this.e.self_id), user: String(this.e.user_id), code: ulid(),
+      group: String(this.e.group_id ?? ''), expires: Date.now() + lifetime * 1000,
+    }
+    pending.set(key, entry)
+    setTimeout(() => {
+      if (pending.get(key) === entry) pending.delete(key)
+    }, lifetime * 1000).unref()
+    // 仅打印到本机控制台，避免尚未使用的验证码随 #日志 发到群里。
+    console.log(`[JiuLi] [${entry.bot}:${entry.user}] 设置主人验证码 ${entry.code}`)
+    this.setContext('verify', false, lifetime)
     return this.reply(`[${this.e.user_id}] 请输入验证码`, true)
   }
 
   async verify() {
-    const key = `${this.e.self_id}:${this.e.user_id}`
-    const verifyCode = code[key]
-    const verified = Boolean(verifyCode) && this.e.msg?.trim().toUpperCase() === verifyCode
-    delete code[key]
+    if (!cfg.hasValidIdentity(this.e)) return 'continue'
+    const key = keyOf(this.e)
+    const entry = pending.get(key)
+    if (!entry || entry.group !== String(this.e.group_id ?? '') || !this.getContext('verify')) return 'continue'
+    const verified = entry.expires > Date.now() && this.e.msg?.trim().toUpperCase() === entry.code
+    pending.delete(key)
     this.finish('verify')
     if (verified) {
       try {

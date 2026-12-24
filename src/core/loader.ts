@@ -23,9 +23,6 @@ import type { JiuLiEvent, PluginEntry } from './types.js'
 /** 兼容旧插件直接使用全局 plugin */
 ;(globalThis as any).plugin = plugin
 
-/** stdin 适配器打的内部事件标记，Symbol 不参与 JSON 序列化，网络侧伪造不出来 */
-const STDIN_EVENT = Symbol.for('jiuli.internal.stdin')
-
 /** 已告警过的「上下文名没有对应方法」，同一条上下文每轮都会命中，只提醒一次 */
 const ctxWarned = new Set<string>()
 
@@ -1214,7 +1211,7 @@ class PluginsLoader {
 
   /** 权限检查；master/owner/admin 校验失败时直接回复用户 */
   filtPermission(e: JiuLiEvent, v: any) {
-    if (!v.permission || e.isMaster) return true
+    if (!v.permission || (e.isMaster === true && cfg.isMasterEvent(e))) return true
 
     if (v.permission === 'master') {
       e.reply?.('没有权限哦，只有主人才可以使用！')
@@ -1293,15 +1290,8 @@ class PluginsLoader {
 
     e.logText = `${logger.cyan(e.logText)}${logger.red(`[${truncate(String(e.msg || e.raw_message || util.String(e)), 100)}]`)}`
 
-    /**
-     * 主人判定只信「事件自报的身份」，所以 stdin 这个默认主人必须额外验来源：
-     * 任何能发 OneBot WS 帧的人都能把 self_id / user_id 写成 stdin，标记只有本地输入适配器能带。
-     */
-    if (e.user_id && cfg.master[e.self_id]?.includes(String(e.user_id))) {
-      if (e.self_id === 'stdin' && (e as any)[STDIN_EVENT] !== true)
-        util.makeLog('warn', ['拒绝伪造的 stdin 事件', { user_id: e.user_id }], 'Loader')
-      else e.isMaster = true
-    }
+    /** 兼容直接进入 loader 的事件，未命中也要覆盖原标记。 */
+    e.isMaster = cfg.isMasterEvent(e)
 
     /** 群聊未 at 机器人时，剥掉消息开头的 bot 别名并标记 hasAlias */
     if (e.msg && e.isGroup && !e.atBot) {
@@ -1705,8 +1695,7 @@ class PluginsLoader {
     if (other.blackUser?.length && other.blackUser.includes(Number(e.user_id) || String(e.user_id))) return false
     if (other.whiteUser?.length) {
       // 本地控制台无需加入用户白名单，不能仅凭字符串 ID 放行。
-      const localStdin = e.self_id === 'stdin' && e.user_id === 'stdin' && (e as any)[STDIN_EVENT] === true
-      if (!localStdin && !other.whiteUser.includes(Number(e.user_id) || String(e.user_id))) return false
+      if (!cfg.isLocalStdin(e) && !other.whiteUser.includes(Number(e.user_id) || String(e.user_id))) return false
     }
 
     if (e.group_id) {

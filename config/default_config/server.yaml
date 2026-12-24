@@ -9,11 +9,12 @@ redirect: https://gitee.com/fox-glaze/jiuli
 # 例：auth: { access_token: 一串随机字符 }
 # 未配置时只有直连来源免鉴权：本机回环 + 内网（10/8、172.16/12、192.168/16、IPv6 ULA / 链路本地）
 # 带 X-Forwarded-For 等转发头的请求一律按公网处理，公网请求只放行下面的 public 路径
+# 带 Origin 的 WebSocket 连接不享受本机或内网免鉴权，协议端请配置相同的令牌
 auth:
 # 内网是否免鉴权。协议端在同一台机器、同网段或 Docker 里时保持 true；
 # 机器所在网段不完全可信就改 false，再给协议端配 auth.access_token
 trust_local_network: true
-# 未配置 auth 时，公网可直接访问的路径前缀（面板自带登录，/File 是要发给 QQ 取图的一次性地址）
+# 公开路径始终免鉴权，按完整路径段匹配。请勿加入接收消息事件的协议端路径。
 # 换用其他面板插件时，把它挂载的路径前缀也加进来
 public:
   - /hl-icqq-web
