@@ -1,10 +1,122 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import net from 'node:net'
+import { lookup as dnsLookup } from 'node:dns/promises'
 import lodash from 'lodash'
 import { JiuLiPlugin, cfg } from 'jiuli'
 
 /** 群词条缓存（module 级，供同一插件实例共享） */
 export const messageMap = {}
+
+const MAX_MEDIA_BYTES = 100 * 1024 * 1024
+const BLOCKED_ADDRESSES = new net.BlockList()
+for (const [address, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+]) {
+  BLOCKED_ADDRESSES.addSubnet(address, prefix, 'ipv4')
+}
+for (const [address, prefix] of [
+  ['::', 128],
+  ['::1', 128],
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['ff00::', 8],
+]) {
+  BLOCKED_ADDRESSES.addSubnet(address, prefix, 'ipv6')
+}
+
+function isPrivateAddress(address) {
+  let ip = String(address || '').toLowerCase()
+  const zone = ip.indexOf('%')
+  if (zone >= 0) ip = ip.slice(0, zone)
+  const family = net.isIP(ip)
+  if (!family) return true
+  if (family === 6 && ip.startsWith('::ffff:')) {
+    const mapped = ip.slice(7)
+    if (net.isIP(mapped) === 4) return BLOCKED_ADDRESSES.check(mapped, 'ipv4')
+  }
+  return BLOCKED_ADDRESSES.check(ip, family === 4 ? 'ipv4' : 'ipv6')
+}
+
+async function resolvePublicHttpUrl(raw) {
+  let url
+  try {
+    url = new URL(raw)
+  } catch {
+    throw new Error('非法的媒体链接')
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('不支持的媒体协议')
+  if (url.username || url.password) throw new Error('不支持带凭据的媒体链接')
+
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  let addresses
+  if (net.isIP(host)) addresses = [host]
+  else {
+    try {
+      addresses = (await dnsLookup(host, { all: true, verbatim: true })).map(item => item.address)
+    } catch {
+      throw new Error('媒体域名解析失败')
+    }
+  }
+  if (!addresses.length || addresses.some(isPrivateAddress)) throw new Error('不允许访问内网地址')
+  return url
+}
+
+async function fetchPublicMedia(raw) {
+  let url = await resolvePublicHttpUrl(raw)
+  for (let hop = 0; hop <= 4; hop++) {
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15000) })
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      try {
+        await res.body?.cancel()
+      } catch {}
+      if (!location) throw new Error('媒体重定向无效')
+      if (hop === 4) throw new Error('媒体重定向次数过多')
+      url = await resolvePublicHttpUrl(new URL(location, url).href)
+      continue
+    }
+    if (!res.ok) throw new Error(`媒体下载失败：HTTP ${res.status}`)
+    const declared = Number(res.headers.get('content-length'))
+    if (Number.isFinite(declared) && declared > MAX_MEDIA_BYTES) throw new Error('词条媒体过大')
+
+    const reader = res.body.getReader()
+    const chunks = []
+    let size = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.length
+      if (size > MAX_MEDIA_BYTES) {
+        await reader.cancel()
+        throw new Error('词条媒体过大')
+      }
+      chunks.push(Buffer.from(value))
+    }
+    return Buffer.concat(chunks)
+  }
+  throw new Error('媒体重定向次数过多')
+}
+
+function safeMediaName(name) {
+  const value = String(name ?? '').trim()
+  if (!value || value === '.' || value === '..' || value.length > 120) return ''
+  if (/[\\/:*?"<>|\u0000-\u001f\u007f]/.test(value)) return ''
+  return value
+}
 
 /**
  * 添加消息（词条）
@@ -173,15 +285,36 @@ export default class Add extends JiuLiPlugin {
   }
 
   async saveFile(data) {
-    const file = await Bot.fileType({ ...data, file: data.url })
-    if (Buffer.isBuffer(file.buffer)) {
-      file.name = `${this.group_id}/${data.type}/${file.name}`
-      file.path = `${this.path}${file.name}`
-      await Bot.mkdir(path.dirname(file.path))
-      await fs.writeFile(file.path, file.buffer)
-      return file.name
-    }
-    return data.url
+    const group = String(this.group_id ?? '')
+    const type = String(data?.type ?? '')
+    if (!/^(?:\d+|global)$/.test(group)) throw new Error('非法的群号')
+    if (!/^[a-z0-9_-]{1,24}$/i.test(type)) throw new Error('不支持的消息段类型')
+
+    const source = typeof data?.url === 'string' ? data.url : ''
+    let buffer
+    if (source.startsWith('base64://')) buffer = Buffer.from(source.slice(9), 'base64')
+    else if (/^https?:\/\//i.test(source)) buffer = await fetchPublicMedia(source)
+    else throw new Error('不支持的媒体地址')
+
+    const fileName = safeMediaName(data.name)
+    const file = await Bot.fileType({ ...data, file: buffer, name: fileName || undefined })
+    if (!Buffer.isBuffer(file?.buffer)) throw new Error('词条媒体读取失败')
+    const safeName = safeMediaName(file.name)
+    if (!safeName) throw new Error('非法的词条文件名')
+    file.name = `${group}/${type}/${safeName}`
+    file.path = `${this.path}${file.name}`
+    await Bot.mkdir(path.dirname(file.path))
+    await fs.writeFile(file.path, file.buffer)
+    return file.name
+  }
+
+  /** 只允许读取/删除 saveFile 写出的相对路径 */
+  storedFilePath(relative) {
+    if (typeof relative !== 'string') return null
+    if (!/^(?:\d+|global)\/[a-z0-9_-]{1,24}\/(?!\.{1,2}$)[^\\/:*?"<>|\u0000-\u001f\u007f]+$/i.test(relative)) return null
+    const root = path.resolve(this.path) + path.sep
+    if (!path.resolve(this.path + relative).startsWith(root)) return null
+    return `${this.path}${relative}`
   }
 
   getKeyWordMsg(keyWord) {
@@ -223,9 +356,10 @@ export default class Add extends JiuLiPlugin {
     if (lodash.isEmpty(msg)) return false
 
     msg = [...msg]
-    for (const i in msg)
-      if (msg[i].file && (await Bot.fsStat(`${this.path}${msg[i].file}`)))
-        msg[i] = { ...msg[i], file: `${this.path}${msg[i].file}` }
+    for (const i in msg) {
+      const file = msg[i].file && this.storedFilePath(msg[i].file)
+      if (file && (await Bot.fsStat(file))) msg[i] = { ...msg[i], file }
+    }
 
     Bot.makeLog('mark', `[发送消息]${this.e.logText}[${this.keyWord}]`, 'Add')
     const groupCfg = cfg.getGroup(this.e.self_id, this.group_id)
@@ -268,7 +402,12 @@ export default class Add extends JiuLiPlugin {
   }
 
   delFile(msg) {
-    return Promise.allSettled(msg.map(i => i.file && fs.rm(`${this.path}${i.file}`)))
+    return Promise.allSettled(
+      msg.map(i => {
+        const file = i && this.storedFilePath(i.file)
+        return file ? fs.rm(file) : Promise.resolve()
+      }),
+    )
   }
 
   /** #删除 */
