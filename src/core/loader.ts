@@ -1217,6 +1217,7 @@ class PluginsLoader {
       e.reply?.('没有权限哦，只有主人才可以使用！')
       return false
     }
+    if (v.permission !== 'owner' && v.permission !== 'admin') return false
 
     if (e.isGroup) {
       if (v.permission === 'owner' && !e.member?.is_owner) {
@@ -1227,6 +1228,12 @@ class PluginsLoader {
         e.reply?.('没有权限哦，只有群管理员才可以使用！')
         return false
       }
+    } else if (v.permission === 'owner') {
+      e.reply?.('没有权限哦，只有群主才可以使用！')
+      return false
+    } else {
+      e.reply?.('没有权限哦，只有群管理员才可以使用！')
+      return false
     }
 
     return true
