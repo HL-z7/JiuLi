@@ -121,6 +121,9 @@ export default class JiuLiBot extends EventEmitter {
     /** 基础安全响应头：面板都是同源 iframe，SAMEORIGIN 足够 */
     serverSecurity(req: any, res: any, next: any): void;
     serverAuth(req: any): any;
+    /** 仅接受站内路径。拒绝会被 URL 解析器折叠的路径段，避免鉴权和分发对目标的理解不同。 */
+    private requestPath;
+    private authorizePath;
     serverStatus(req: any): void;
     serverHandle(req: any): void;
     serverExit(req: any): Promise<void>;

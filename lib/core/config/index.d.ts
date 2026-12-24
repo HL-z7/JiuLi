@@ -1,3 +1,4 @@
+import type { JiuLiEvent } from '../types.js';
 declare class Cfg {
     private static readonly MAX_GROUP_CACHE;
     config: Record<string, any>;
@@ -14,6 +15,11 @@ declare class Cfg {
     initCfg(): void;
     /** 主人账号 [bot_id, user_id][] */
     get master(): Record<string, string[]>;
+    /** 仅本机 stdin 适配器设置此标记，协议事件无法通过 JSON 携带 Symbol。 */
+    isLocalStdin(e: JiuLiEvent): boolean;
+    /** 主人判断和验证码绑定使用相同的身份校验，禁止对象/数组被隐式转换成账号。 */
+    hasValidIdentity(e: JiuLiEvent): boolean;
+    isMasterEvent(e: JiuLiEvent): boolean;
     get masterQQ(): Array<number | string>;
     /** 机器人账号 */
     get uin(): string[];

@@ -69,6 +69,9 @@ export default class Runtime {
         get userDir(): string;
         initCfg(): void;
         get master(): Record<string, string[]>;
+        isLocalStdin(e: JiuLiEvent): boolean;
+        hasValidIdentity(e: JiuLiEvent): boolean;
+        isMasterEvent(e: JiuLiEvent): boolean;
         get masterQQ(): Array<number | string>;
         get uin(): string[];
         get qq(): string[];
