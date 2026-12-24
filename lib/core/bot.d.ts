@@ -126,7 +126,7 @@ export default class JiuLiBot extends EventEmitter {
     private authorizePath;
     serverStatus(req: any): void;
     serverHandle(req: any): void;
-    serverExit(req: any): Promise<void>;
+    serverExit(req: any, res: any): Promise<any>;
     wsConnect(req: any, socket: any, head: any): any;
     serverEADDRINUSE(err: any, https?: boolean): Promise<void>;
     serverError(err: any, req: any, res: any, _next?: any): any;

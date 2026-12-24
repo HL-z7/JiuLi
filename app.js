@@ -31,7 +31,8 @@ switch (process.env.app_type || process.argv[2]) {
   case 'stop': {
     const cfg = (await import('./lib/core/config/index.js')).default
     await fetch(`http://localhost:${cfg.server.port}/exit`, {
-      headers: cfg.server.auth || undefined,
+      method: 'POST',
+      headers: { ...(cfg.server.auth || undefined), 'x-jiuli-exit': '1' },
     }).catch(() => {})
     process.exit()
   }
