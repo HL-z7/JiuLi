@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.5.2](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.5.1...jiuli-v4.5.2) (2026-12-24)
+
+
+### 🐛 Bug 修复
+
+* 加固鉴权与主人权限边界 ([ddffeeb](https://github.com/HL-z7/JiuLi/commit/ddffeebdc0c802f1aa76793a513f178d5cda646b))
+
 ## [4.5.1](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.5.0...jiuli-v4.5.1) (2026-12-21)
 
 
