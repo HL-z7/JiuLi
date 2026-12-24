@@ -1,5 +1,14 @@
 # Changelog
 
+## [4.5.3](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.5.2...jiuli-v4.5.3) (2026-12-24)
+
+
+### 🐛 Bug 修复
+
+* 收紧本地退出接口的触发条件 ([c1abb37](https://github.com/HL-z7/JiuLi/commit/c1abb3741ba6006919843b9e78d0471e33c1acb2))
+* 私聊不再放行 owner 与 admin 权限 ([42406ee](https://github.com/HL-z7/JiuLi/commit/42406ee506532a8c8a7d82e064144b461173137c))
+* 阻止添加消息路径穿越写文件 ([75f62f0](https://github.com/HL-z7/JiuLi/commit/75f62f0187a27f4c311de2ac0ec677be0e9d4623))
+
 ## [4.5.2](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.5.1...jiuli-v4.5.2) (2026-12-24)
 
 
