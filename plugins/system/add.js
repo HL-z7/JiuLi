@@ -254,6 +254,9 @@ export default class Add extends JiuLiPlugin {
           i.file = await this.saveFile(i)
           delete i.url
           delete i.fid
+        } else if (i.file !== undefined) {
+          // 只保存本插件自己落盘的文件，别把消息里的本地路径原样存下来
+          continue
         }
         if (i.type == 'at' && i.qq == this.e.self_id) continue
         context.message.push(i)
@@ -355,11 +358,21 @@ export default class Add extends JiuLiPlugin {
     }
     if (lodash.isEmpty(msg)) return false
 
-    msg = [...msg]
-    for (const i in msg) {
-      const file = msg[i].file && this.storedFilePath(msg[i].file)
-      if (file && (await Bot.fsStat(file))) msg[i] = { ...msg[i], file }
+    const replay = []
+    for (const segment of msg) {
+      if (!segment || typeof segment !== 'object') continue
+      const item = { ...segment }
+      delete item.url
+      delete item.fid
+      if (item.file !== undefined) {
+        const file = this.storedFilePath(item.file)
+        if (!file || !(await Bot.fsStat(file))) continue
+        item.file = file
+      }
+      replay.push(item)
     }
+    if (!replay.length) return false
+    msg = replay
 
     Bot.makeLog('mark', `[发送消息]${this.e.logText}[${this.keyWord}]`, 'Add')
     const groupCfg = cfg.getGroup(this.e.self_id, this.group_id)
