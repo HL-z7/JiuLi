@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.5.4](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.5.3...jiuli-v4.5.4) (2026-12-25)
+
+
+### 🐛 Bug 修复
+
+* 阻止添加词条重放未经保存的文件地址 ([7e77322](https://github.com/HL-z7/JiuLi/commit/7e77322cf652771b0a270d221ef968ae3cfc8d49))
+
 ## [4.5.3](https://github.com/HL-z7/JiuLi/compare/jiuli-v4.5.2...jiuli-v4.5.3) (2026-12-24)
 
 
